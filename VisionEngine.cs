@@ -32,8 +32,8 @@ sealed record EngineRequest(
     string CustomUrl,
     bool DirectDomestic);
 
-sealed record JudgeOutcome(string Level, string Detail, bool Cached = false, bool FromRule = false);
-sealed record TestOutcome(bool Ok, string Level, long Ms, string Message);
+sealed record JudgeOutcome(string Level, string Detail, string Activity = "", bool Cached = false, bool FromRule = false);
+sealed record TestOutcome(bool Ok, string Level, string Activity, long Ms, string Message);
 
 static class VisionEngine {
     static readonly HttpClient directHttp = BuildClient(useProxy: false);
@@ -123,7 +123,9 @@ static class VisionEngine {
         return h.EndsWith(".cn") || h.EndsWith(".aliyuncs.com") || h.EndsWith(".deepseek.com") || h.EndsWith(".volces.com") || h.EndsWith(".bigmodel.cn");
     }
 
-    public static string ParseLevel(string raw) {
+    public static string ParseLevel(string raw) => ParseJudgment(raw).Level;
+
+    public static ModelJudgment ParseJudgment(string raw) {
         if (string.IsNullOrWhiteSpace(raw)) throw new InvalidDataException("模型未返回内容");
         var s = raw.Trim();
         int start = s.IndexOf('{');
@@ -132,12 +134,23 @@ static class VisionEngine {
         using var doc = JsonDocument.Parse(s);
         if (!doc.RootElement.TryGetProperty("level", out var lv))
             throw new InvalidDataException("返回缺少 level 字段");
-        return (lv.GetString() ?? "").Trim().ToLowerInvariant() switch {
+        var level = (lv.GetString() ?? "").Trim().ToLowerInvariant() switch {
             "related" => "related",
             "away" => "away",
             "unknown" => "unknown",
             _ => throw new InvalidDataException("返回了无效标签")
         };
+        string activity = "";
+        if (doc.RootElement.TryGetProperty("activity", out var act) && act.ValueKind == JsonValueKind.String) {
+            activity = CleanActivity(act.GetString() ?? "");
+        }
+        return new ModelJudgment(level, activity);
+    }
+
+    public static string CleanActivity(string raw) {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var clean = raw.Replace("\r", " ").Replace("\n", " ").Trim().Trim('"', '“', '”', '。', '，', ',');
+        return clean.Length <= 18 ? clean : clean[..17] + "…";
     }
 
     static string ModelKey(string provider, string model) => (provider ?? "").Trim() + "|" + (model ?? "").Trim();
@@ -147,12 +160,11 @@ static class VisionEngine {
         var m = (model ?? "").Trim().ToLowerInvariant();
         if (m == "") return false;
         if (noDisableThinking.ContainsKey(ModelKey(preset.Id, m))) return false;
-        // 纯 Instruct 非思考视觉模型（如 Qwen3-VL-8B-Instruct / 30B-A3B-Instruct）不支持 enable_thinking 参数
         if (m.Contains("-instruct") || m.Contains("qwen2.5-vl") || m.Contains("qwen2-vl")) return false;
         return true;
     }
 
-    public static async Task<string> JudgeCloudFrame(EngineRequest cfg, string apiKey, string goal, string base64Jpeg, CancellationToken ct) {
+    public static async Task<ModelJudgment> JudgeCloudFrame(EngineRequest cfg, string apiKey, string goal, string base64Jpeg, CancellationToken ct, DiagLog? log = null) {
         if (string.IsNullOrWhiteSpace(apiKey))
             throw new InvalidOperationException("尚未配置云端 API Key");
         var model = (cfg.CloudModel ?? "").Trim();
@@ -165,7 +177,7 @@ static class VisionEngine {
         var body = new Dictionary<string, object> {
             ["model"] = model,
             ["temperature"] = 0,
-            ["max_tokens"] = 60,
+            ["max_tokens"] = 90,
             ["stream"] = false,
             ["messages"] = new object[] {
                 new { role = "system", content = LocalVision.VisionSystemPrompt },
@@ -180,43 +192,55 @@ static class VisionEngine {
         };
         if (ShouldSendDisableThinking(preset, model)) body["enable_thinking"] = false;
 
-        var content = await SendOpenAICompat(client, endpoint, apiKey, preset.Id, model, body, ct);
-        return ParseLevel(content);
+        var content = await SendOpenAICompat(client, endpoint, apiKey, preset.Id, model, body, ct, log);
+        return ParseJudgment(content);
     }
 
-    public static async Task<string> Reflect(EngineRequest cfg, SecretStore secrets, string facts, CancellationToken ct) {
-        if (cfg.Engine != "cloud")
-            return await LocalVision.Reflect(cfg.LocalModel, facts, ct);
-
-        var apiKey = secrets.Get(cfg.Provider);
-        if (string.IsNullOrWhiteSpace(apiKey))
-            throw new InvalidOperationException("尚未配置云端 API Key");
-        var model = (cfg.CloudModel ?? "").Trim();
-        if (model == "")
-            throw new InvalidOperationException("请先选择或填写云端模型");
-
-        var preset = GetPreset(cfg.Provider);
-        var endpoint = ResolveEndpoint(cfg, preset);
-        var client = PickClient(cfg, preset);
-
-        var body = new Dictionary<string, object> {
-            ["model"] = model,
-            ["temperature"] = 0.25,
-            ["max_tokens"] = 180,
-            ["stream"] = false,
-            ["messages"] = new object[] {
-                new { role = "system", content = LocalVision.ReflectSystemPrompt },
-                new { role = "user", content = facts }
+    public static async Task<string> Reflect(EngineRequest cfg, SecretStore secrets, string facts, CancellationToken ct, DiagLog? log = null) {
+        var sw = Stopwatch.StartNew();
+        try {
+            if (cfg.Engine != "cloud") {
+                var localRes = await LocalVision.Reflect(cfg.LocalModel, facts, ct);
+                log?.Record("local", cfg.LocalModel, sw.ElapsedMilliseconds, "reflect_ok");
+                return localRes;
             }
-        };
-        if (ShouldSendDisableThinking(preset, model)) body["enable_thinking"] = false;
 
-        var text = (await SendOpenAICompat(client, endpoint, apiKey, preset.Id, model, body, ct)).Trim();
-        if (string.IsNullOrEmpty(text)) throw new InvalidDataException("云端模型返回为空");
-        return text;
+            var apiKey = secrets.Get(cfg.Provider);
+            if (string.IsNullOrWhiteSpace(apiKey))
+                throw new InvalidOperationException("尚未配置云端 API Key");
+            var model = (cfg.CloudModel ?? "").Trim();
+            if (model == "")
+                throw new InvalidOperationException("请先选择或填写云端模型");
+
+            var preset = GetPreset(cfg.Provider);
+            var endpoint = ResolveEndpoint(cfg, preset);
+            var client = PickClient(cfg, preset);
+
+            var body = new Dictionary<string, object> {
+                ["model"] = model,
+                ["temperature"] = 0.25,
+                ["max_tokens"] = 180,
+                ["stream"] = false,
+                ["messages"] = new object[] {
+                    new { role = "system", content = LocalVision.ReflectSystemPrompt },
+                    new { role = "user", content = facts }
+                }
+            };
+            if (ShouldSendDisableThinking(preset, model)) body["enable_thinking"] = false;
+
+            var text = (await SendOpenAICompat(client, endpoint, apiKey, preset.Id, model, body, ct, log)).Trim();
+            if (string.IsNullOrEmpty(text)) throw new InvalidDataException("云端模型返回为空");
+            log?.Record("cloud:" + cfg.Provider, model, sw.ElapsedMilliseconds, "reflect_ok");
+            return text;
+        } catch (Exception ex) {
+            log?.Record(cfg.Engine == "cloud" ? "cloud:" + cfg.Provider : "local",
+                cfg.Engine == "cloud" ? cfg.CloudModel : cfg.LocalModel,
+                sw.ElapsedMilliseconds, "reflect_err", FriendlyException(ex, cfg.Engine == "cloud", cfg.DirectDomestic));
+            throw;
+        }
     }
 
-    static async Task<string> SendOpenAICompat(HttpClient client, Uri endpoint, string apiKey, string providerId, string model, Dictionary<string, object> payload, CancellationToken ct) {
+    static async Task<string> SendOpenAICompat(HttpClient client, Uri endpoint, string apiKey, string providerId, string model, Dictionary<string, object> payload, CancellationToken ct, DiagLog? log) {
         for (int attempt = 0; attempt < 2; attempt++) {
             using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
@@ -231,6 +255,7 @@ static class VisionEngine {
                     && text.Contains("enable_thinking", StringComparison.OrdinalIgnoreCase)) {
                     noDisableThinking[ModelKey(providerId, model)] = true;
                     payload.Remove("enable_thinking");
+                    log?.Record("cloud:" + providerId, model, 0, "fallback", "自动移除不支持的 enable_thinking 重试");
                     continue;
                 }
                 throw new HttpRequestException(FriendlyHttpError(res.StatusCode, text), null, res.StatusCode);
@@ -292,25 +317,31 @@ static class VisionEngine {
         return "调用失败：" + ex.Message;
     }
 
-    public static async Task<TestOutcome> TestConnection(EngineRequest cfg, SecretStore secrets, CancellationToken ct) {
+    public static async Task<TestOutcome> TestConnection(EngineRequest cfg, SecretStore secrets, CancellationToken ct, DiagLog? log = null) {
         var sw = Stopwatch.StartNew();
         try {
             var sample = LocalVision.Capture(sample: true);
-            string level;
+            ModelJudgment j;
             if (cfg.Engine == "cloud") {
-                level = await JudgeCloudFrame(cfg, secrets.Get(cfg.Provider), "整理访谈结果，撰写研究报告", sample.Base64Jpeg, ct);
+                j = await JudgeCloudFrame(cfg, secrets.Get(cfg.Provider), "整理访谈结果，撰写研究报告", sample.Base64Jpeg, ct, log);
             } else {
                 if (string.IsNullOrWhiteSpace(cfg.LocalModel))
-                    return new TestOutcome(false, "", 0, "未选择本地视觉模型");
-                level = await LocalVision.JudgeFrame(cfg.LocalModel, "整理访谈结果，撰写研究报告", sample.Base64Jpeg, ct);
+                    return new TestOutcome(false, "", "", 0, "未选择本地视觉模型");
+                j = await LocalVision.JudgeFrame(cfg.LocalModel, "整理访谈结果，撰写研究报告", sample.Base64Jpeg, ct);
             }
             sw.Stop();
-            var label = level switch { "related" => "相关", "away" => "偏离", _ => "未知" };
+            var label = j.Level switch { "related" => "相关", "away" => "偏离", _ => "未知" };
             var mode = cfg.Engine == "cloud" ? (cfg.DirectDomestic ? "云端直连" : "云端(代理)") : "本地 Ollama";
-            return new TestOutcome(true, level, sw.ElapsedMilliseconds, $"{mode}连接正常 · 虚构样图判为「{label}」· 耗时 {sw.ElapsedMilliseconds} ms");
+            var actPart = string.IsNullOrEmpty(j.Activity) ? "" : $" · 活动「{j.Activity}」";
+            log?.Record(cfg.Engine == "cloud" ? "cloud:" + cfg.Provider : "local",
+                cfg.Engine == "cloud" ? cfg.CloudModel : cfg.LocalModel, sw.ElapsedMilliseconds, "test_ok:" + j.Level);
+            return new TestOutcome(true, j.Level, j.Activity, sw.ElapsedMilliseconds, $"{mode}连接正常 · 样图判为「{label}」{actPart} · 耗时 {sw.ElapsedMilliseconds} ms");
         } catch (Exception ex) {
             sw.Stop();
-            return new TestOutcome(false, "", sw.ElapsedMilliseconds, FriendlyException(ex, cfg.Engine == "cloud", cfg.DirectDomestic));
+            var msg = FriendlyException(ex, cfg.Engine == "cloud", cfg.DirectDomestic);
+            log?.Record(cfg.Engine == "cloud" ? "cloud:" + cfg.Provider : "local",
+                cfg.Engine == "cloud" ? cfg.CloudModel : cfg.LocalModel, sw.ElapsedMilliseconds, "test_err", msg);
+            return new TestOutcome(false, "", "", sw.ElapsedMilliseconds, msg);
         }
     }
 }
@@ -345,6 +376,7 @@ sealed class ScreenGuard {
     string cacheTitle = "";
     ulong cacheHash;
     string cacheLevel = "";
+    string cacheActivity = "";
     DateTime cacheTimeUtc = DateTime.MinValue;
 
     public void Reset() {
@@ -354,6 +386,7 @@ sealed class ScreenGuard {
         cacheTitle = "";
         cacheHash = 0;
         cacheLevel = "";
+        cacheActivity = "";
         cacheTimeUtc = DateTime.MinValue;
     }
 
@@ -392,7 +425,7 @@ sealed class ScreenGuard {
         return false;
     }
 
-    public async Task<JudgeOutcome> Evaluate(EngineRequest cfg, SecretStore secrets, string goal, CancellationToken ct) {
+    public async Task<JudgeOutcome> Evaluate(EngineRequest cfg, SecretStore secrets, string goal, CancellationToken ct, DiagLog? log = null) {
         var now = DateTime.UtcNow;
         var snap = ObserveForeground(now);
 
@@ -403,14 +436,12 @@ sealed class ScreenGuard {
             return new JudgeOutcome("skip", "刚切换窗口，稍候观察");
 
         if (IsAmbiguousWindow(snap))
-            return new JudgeOutcome("unknown", "空白或系统窗口，保持静默", FromRule: true);
+            return new JudgeOutcome("unknown", "空白或系统窗口，保持静默", "系统或空白页面", FromRule: true);
 
         ct.ThrowIfCancellationRequested();
         var frame = LocalVision.Capture(sample: false);
         ct.ThrowIfCancellationRequested();
 
-        // 静态画面去重：同任务同窗口、64-bit dHash 汉明距离 <= 6、距上次分析 < 120s，
-        // 且上次结果不是 away（偏离状态绝不靠复用凑成第二次提醒）。
         if (hasCache
             && cacheLevel != "away"
             && cacheTask == goal
@@ -418,21 +449,28 @@ sealed class ScreenGuard {
             && cacheTitle == snap.Title
             && (now - cacheTimeUtc).TotalSeconds < 120
             && LocalVision.Hamming(frame.DHash, cacheHash) <= 6) {
-            return new JudgeOutcome(cacheLevel, "画面未变化，沿用上次判断", Cached: true);
+            return new JudgeOutcome(cacheLevel, "画面未变化，沿用上次判断", cacheActivity, Cached: true);
         }
 
-        string level = cfg.Engine == "cloud"
-            ? await VisionEngine.JudgeCloudFrame(cfg, secrets.Get(cfg.Provider), goal, frame.Base64Jpeg, ct)
+        var sw = Stopwatch.StartNew();
+        ModelJudgment judged = cfg.Engine == "cloud"
+            ? await VisionEngine.JudgeCloudFrame(cfg, secrets.Get(cfg.Provider), goal, frame.Base64Jpeg, ct, log)
             : await LocalVision.JudgeFrame(cfg.LocalModel, goal, frame.Base64Jpeg, ct);
+        sw.Stop();
+
+        var activity = string.IsNullOrEmpty(judged.Activity) ? LocalVision.FriendlyAppName(snap.ProcessName) : judged.Activity;
+        log?.Record(cfg.Engine == "cloud" ? "cloud:" + cfg.Provider : "local",
+            cfg.Engine == "cloud" ? cfg.CloudModel : cfg.LocalModel, sw.ElapsedMilliseconds, judged.Level);
 
         hasCache = true;
         cacheTask = goal;
         cacheHwnd = snap.Handle;
         cacheTitle = snap.Title;
         cacheHash = frame.DHash;
-        cacheLevel = level;
+        cacheLevel = judged.Level;
+        cacheActivity = activity;
         cacheTimeUtc = DateTime.UtcNow;
 
-        return new JudgeOutcome(level, "");
+        return new JudgeOutcome(judged.Level, "", activity);
     }
 }

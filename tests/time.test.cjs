@@ -1,5 +1,8 @@
 const test=require('node:test'), assert=require('node:assert/strict')
-const {startRow,advance,stats,period,shift,day,decision,insight,fmt,normalizeData,isEngineReady,engineBadge,shortModelName}=require('../ui/core.js')
+const {
+ startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,recordActivity,appBreakdown,
+ splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName
+}=require('../ui/core.js')
 const t=+new Date(2026,11,25,23,55),m=60000
 test('暂停时间排除，重复时刻和回拨不重复累计',()=>{
  const r=startRow('访谈',10*m,t)
@@ -38,18 +41,22 @@ test('纠正后连续偏离不再提醒，恢复相关后允许再提醒',()=>{
  assert.equal(decision(v,'away',t),false);decision(v,'related',t+m)
  assert.equal(decision(v,'away',t+2*m),false);assert.equal(decision(v,'away',t+3*m),true)
 })
-test('超时不截断，未设置计划不推断效率',()=>{
+test('超时不截断，未设置计划不推断效率，有完成标准时对照标准提问',()=>{
  const r=startRow('阅读',m,t);advance(r,t+5*m,false)
- assert.match(insight(r),/多用/);r.plan=0;assert.match(insight(r),/没有预设/);assert.equal(fmt(stats(r).spent,true),'00:05:00')
+ assert.match(insight(r),/多用/);r.plan=0;assert.match(insight(r),/未预设时长/);assert.equal(fmt(stats(r).spent,true),'00:05:00')
+ r.plan=25*m;r.criteria='读完引言并摘 3 条笔记'
+ assert.match(insight(r),/读完引言并摘 3 条笔记/)
 })
-test('旧版 sessions.json 无损升级并默认启用国内直连',()=>{
+test('旧版 sessions.json 无损升级，带默认预设、静默归档与国内直连',()=>{
  const old={rows:[startRow('写论文',25*m,t)],live:null,model:'qwen3.5:2b-q4_K_M',island:true}
  const d=normalizeData(old)
  assert.equal(d.rows.length,1)
  assert.equal(d.engine,'local')
  assert.equal(d.cloud.provider,'siliconflow')
  assert.equal(d.cloud.directDomestic,true)
- assert.equal(d.cloud.model,'Qwen/Qwen3.5-4B')
+ assert.equal(d.presets.length,3)
+ assert.equal(d.prefs.quietEnd,true)
+ assert.equal(d.prefs.level2Card,true)
 })
 test('双引擎就绪校验与状态徽章区分本地和云端直连',()=>{
  const d=normalizeData({model:'qwen3.5:2b-q4_K_M',engine:'local'})
@@ -65,4 +72,62 @@ test('双引擎就绪校验与状态徽章区分本地和云端直连',()=>{
  assert.equal(isEngineReady(d,[],keys),false)
  d.cloud.customUrl='https://api.example.com/v1/'
  assert.equal(isEngineReady(d,[],keys),true)
+})
+test('专注内前台应用构成与语义活动片段自动合并',()=>{
+ const r=startRow('写论文',25*m,t)
+ advance(r,t+10*m,false,'Zotero')
+ advance(r,t+15*m,false,'Word')
+ advance(r,t+17*m,true,'Word')
+ const apps=appBreakdown(r)
+ assert.equal(apps[0].name,'Zotero');assert.equal(apps[0].ms,10*m)
+ assert.equal(apps[1].name,'Word');assert.equal(apps[1].ms,5*m)
+ recordActivity(r,t+m,'related','阅读文献')
+ recordActivity(r,t+2*m,'related','阅读文献')
+ recordActivity(r,t+5*m,'away','看商品页')
+ assert.equal(r.segments.length,2)
+ assert.equal(r.segments[0].hits,2)
+ assert.equal(r.segments[1].activity,'看商品页')
+})
+test('提醒分流拆段：一毫秒不重复不丢失',()=>{
+ const r=startRow('写论文',30*m,t)
+ advance(r,t+15*m,false,'Word')
+ const {archived,next}=splitDiversion(r,'临时填表',20*m,'',t+10*m,t+15*m)
+ assert.equal(stats(archived).spent,10*m)
+ assert.equal(stats(next).spent,5*m)
+ assert.equal(archived.end,t+10*m)
+ assert.equal(next.start,t+10*m)
+})
+test('无输入回归归因：思考计入专注，离开/刷手机排除专注',()=>{
+ const r=startRow('读文献',30*m,t)
+ advance(r,t+5*m,false,'Zotero')
+ advance(r,t+15*m,true)
+ applyIdleAttribution(r,t+5*m,t+15*m,'break')
+ assert.equal(stats(r).spent,5*m)
+ assert.equal(breakTime(r),10*m)
+ const r2=startRow('读文献',30*m,t)
+ advance(r2,t+5*m,false,'Zotero')
+ advance(r2,t+15*m,true)
+ applyIdleAttribution(r2,t+5*m,t+15*m,'work')
+ assert.equal(stats(r2).spent,15*m)
+ assert.equal(stats(r2).idle,0)
+})
+test('持续偏离 5 分钟触发第 2 级温和递进，每段最多一次，恢复相关后重置',()=>{
+ const v={cool:0,streak:0}
+ assert.equal(decision(v,'away',t),false)
+ assert.equal(decision(v,'away',t+30000),true)
+ assert.equal(shouldEscalate(v,'away',t+200000,300000),false)
+ assert.equal(shouldEscalate(v,'away',t+340000,300000),true)
+ assert.equal(shouldEscalate(v,'away',t+400000,300000),false)
+ decision(v,'related',t+450000)
+ assert.equal(v.level1At,0);assert.equal(v.escalated,false)
+})
+test('每日复盘诊断：识别超时发散、过短任务与偏离高发时段',()=>{
+ const base=+new Date(2026,11,25,9,0)
+ const r1=startRow('写引言',20*m,base,'完成初稿');advance(r1,base+35*m,false);r1.end=base+35*m
+ r1.events.push({at:base+15*m,kind:'alert'})
+ const r2=startRow('查资料',30*m,base+60*m);advance(r2,base+70*m,false);r2.end=base+70*m
+ const d=diagnoseDay([r1,r2],day(base),shift(base,1))
+ assert.equal(d.over.length,1);assert.equal(d.over[0].task,'写引言')
+ assert.equal(d.under.length,1);assert.equal(d.under[0].task,'查资料')
+ assert.equal(d.buckets[1].alerts,1)
 })

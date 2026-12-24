@@ -35,7 +35,8 @@ public partial class Island : Window {
         return IntPtr.Zero;
     }
     void Layout(bool open){
-        Panel.Width=open?342:216;
+        bool showDivert=Divert.Visibility==Visibility.Visible;
+        Panel.Width=open?(showDivert?398:342):216;
         Details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
         Left=Math.Round((SystemParameters.PrimaryScreenWidth-Panel.Width)/2); Top=7;
     }
@@ -51,12 +52,14 @@ public partial class Island : Window {
     public void RenderState(JsonElement data){
         string Get(string k)=>data.GetProperty(k).GetString()??"";
         bool paused=data.GetProperty("paused").GetBoolean();
+        bool showCorrect=data.GetProperty("correct").GetBoolean();
         string prompt=Get("prompt");
         Goal.Text=Get("task"); State.Text="DEV · "+Get("state"); Clock.Text=Get("clock");
         Progress.Value=data.GetProperty("progress").GetDouble();
         Message.Text=Get("message"); Pause.Content=paused?"继续":"暂停";
         Dot.Fill=paused?Brushes.LightGray:prompt!=""?Brushes.SandyBrown:Brushes.MediumAquamarine;
-        Correct.Visibility=data.GetProperty("correct").GetBoolean()?Visibility.Visible:Visibility.Collapsed;
+        Correct.Visibility=showCorrect?Visibility.Visible:Visibility.Collapsed;
+        Divert.Visibility=showCorrect?Visibility.Visible:Visibility.Collapsed;
         Mute.Visibility=data.GetProperty("ai").GetBoolean()?Visibility.Visible:Visibility.Collapsed;
         if(!IsVisible){Layout(false);Show();}
         if(prompt!=""&&last!=prompt){until=DateTime.UtcNow.AddSeconds(7);Layout(true);}

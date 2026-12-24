@@ -23,6 +23,7 @@
     <StackPanel Orientation="Horizontal">
      <Button x:Name="Pause" Content="暂停" Tag="pause"/>
      <Button x:Name="Correct" Content="与任务有关" Tag="correct" Margin="6,0,0,0"/>
+     <Button x:Name="Divert" Content="忙别的事" Tag="divert" Margin="6,0,0,0" Visibility="Collapsed"/>
      <Button x:Name="Mute" Tag="mute" Content="停止观察" Margin="6,0,0,0"/>
      <Button Content="结束" Tag="end" Margin="6,0,0,0"/>
     </StackPanel>
