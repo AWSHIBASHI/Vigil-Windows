@@ -43,6 +43,7 @@ small,.muted,.date,.status{color:var(--quiet);font-size:13px} .date{margin-left:
 .presets-lbl{font-size:12px;color:#436658;font-weight:550;margin-right:2px}
 .chip{background:#ffffffd9;border:1px solid #cfe0d5;border-radius:999px;padding:5px 12px;font-size:12px;gap:6px;color:#1e463a}
 .chip:hover{background:white;border-color:#7bb098;color:var(--green)}
+.chip-ghost{background:#ffffffeb;border-style:dashed;border-color:#98baa9;color:#1a5240;font-weight:550}
 .chip b{font-weight:600}
 .chip span{color:#5e7c70;font-size:11px}
 ::placeholder{color:#7d8b85}
@@ -113,12 +114,15 @@ small,.muted,.date,.status{color:var(--quiet);font-size:13px} .date{margin-left:
 .pm-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:#f9fbf9}
 .pm-row b,.pm-row small{display:block}
 .diag-pre{margin:12px 0 0;padding:12px;background:#f4f7f4;border:1px solid var(--line);border-radius:10px;font:12px/1.55 Consolas,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#254238}
-dialog{padding:26px 28px 23px;width:min(540px,93vw);border:none;border-radius:20px;color:var(--ink);box-shadow:0 20px 100px #12332b30;max-height:92vh;overflow-y:auto}
+dialog{padding:22px 26px 20px;width:min(540px,93vw);border:none;border-radius:20px;color:var(--ink);box-shadow:0 20px 100px #12332b30;max-height:90vh;overflow:hidden}
+dialog[open]{display:flex;flex-direction:column}
+.dlg-head{flex-shrink:0}
+.dlg-body{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;padding-right:4px}
 dialog::backdrop{background:#102c294a;backdrop-filter:blur(3px)}
 dialog h2{font-size:20px;overflow-wrap:anywhere}dialog p{color:#546d64;margin-top:11px;line-height:1.7}
 dialog label{display:block;margin:14px 0 6px;font-weight:600;font-size:13px}
 textarea,select,.fields input,dialog input{border:1px solid #cfded6;border-radius:9px;background:white;padding:9px 11px}
-textarea{width:100%;resize:vertical;min-height:74px}dialog input{width:100%}.buttons{justify-content:flex-end;margin-top:20px;gap:10px}
+textarea{width:100%;resize:vertical;min-height:74px}dialog input{width:100%}.buttons{justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid #edf2ee;gap:10px;flex-shrink:0}
 .buttons .danger{margin-right:auto}.fields{gap:8px;margin-top:12px;flex-wrap:wrap}.fields button{padding:8px 14px;border:1px solid var(--line)}
 .fields input{flex:1;min-width:100px}input[type=checkbox]{width:16px;vertical-align:middle;accent-color:var(--green)}
 #toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#193931;color:white;border-radius:12px;box-shadow:0 4px 18px #1a3a2c23;padding:11px 25px;z-index:9;pointer-events:none}

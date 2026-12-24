@@ -78,7 +78,7 @@ function button(a,s,cls='btn',extra=''){return '<button class="'+cls+'" data-a="
 function icon(a,k,title){return button(a,I(k),'icon','aria-label="'+title+'" title="'+title+'"')}
 function toggle(a,label,on){return button(a,'<span class="switch"></span>'+label,'toggle '+(on?'on':''),'role="switch" aria-checked="'+!!on+'"')}
 function ask(title,body,ok,fn,remove=false){
- confirmFn=fn;modal.innerHTML='<div class="pair"><h2>'+esc(title)+'</h2>'+icon('close','close','关闭')+'</div>'+body+'<div class="buttons">'+(remove?button('delete','删除','danger'):'')+button('close','取消','btn')+button('ok',ok,'primary')+'</div>'
+ confirmFn=fn;modal.innerHTML='<div class="pair dlg-head"><h2>'+esc(title)+'</h2>'+icon('close','close','关闭')+'</div><div class="dlg-body">'+body+'</div><div class="buttons">'+(remove?button('delete','删除','danger'):'')+button('close','取消','btn')+button('ok',ok,'primary')+'</div>'
  if(!modal.open)modal.showModal()
 }
 function inputTask(){
@@ -99,7 +99,7 @@ function heading(){
 }
 function home(){
  const r=live()
- const presetChips=!r?`<div class="presets-bar"><span class="presets-lbl">常用预设</span>${data.presets.map(p=>button('runPreset','<b>'+esc(p.task)+'</b><span>'+(p.plan?p.plan+'分':'不限时')+'</span>','chip','data-pid="'+esc(p.id)+'" title="'+(p.criteria?'标准：'+esc(p.criteria):'点击直接开始')+'"')).join('')}${button('managePresets','管理预设','link')}</div>`:''
+ const presetChips=!r?`<div class="presets-bar"><span class="presets-lbl">常用预设</span>${data.presets.map(p=>button('runPreset','<b>'+esc(p.task)+'</b><span>'+(p.plan?p.plan+'分':'不限时')+'</span>','chip','data-pid="'+esc(p.id)+'" title="'+(p.criteria?'标准：'+esc(p.criteria):'点击直接开始')+'"')).join('')}${button('managePresets','管理预设','chip chip-ghost')}</div>`:''
  return `<section class="hero">${scene}
  <div><div class="row kicker" id="kicker">${I('clock')} ${r?'已投入':'本次计时'}</div>
  <div class="count" id="timer">00:00:00</div>
@@ -418,7 +418,9 @@ function edit(r,fresh=false){
  const reflectLabel=data.engine==='cloud'?'云端 AI 复盘':'本地 AI 复盘'
  const reflectHint=data.engine==='cloud'?'仅将上方文字记录交给 '+currentPreset().name:'仅将上方任务、用时、进度和备注交给 Ollama'
  const apps=appBreakdown(r,6)
- const appHtml=apps.length?'<div class="box-sec"><b>这段时间花在哪了（前台应用构成）</b><div class="app-bar">'+apps.map(a=>'<i style="width:'+a.pct+'%;background:'+color(a.name)+'" title="'+esc(a.name)+' '+fmt(a.ms)+'"></i>').join('')+'</div><div class="app-tags">'+apps.map(a=>'<span><i class="dot" style="background:'+color(a.name)+'"></i>'+esc(a.name)+' '+fmt(a.ms)+' ('+a.pct+'%)</span>').join('')+'</div></div>':''
+ const appPalette=['#2f7d63','#5d8fb2','#d08f46','#8d6ea3','#7ea258','#c46c5e']
+ const appColor=idx=>appPalette[idx%appPalette.length]
+ const appHtml=apps.length?'<div class="box-sec"><b>这段时间花在哪了（前台应用构成）</b><div class="app-bar">'+apps.map((a,i)=>'<i style="width:'+a.pct+'%;background:'+appColor(i)+'" title="'+esc(a.name)+' '+fmt(a.ms)+'"></i>').join('')+'</div><div class="app-tags">'+apps.map((a,i)=>'<span><i class="dot" style="background:'+appColor(i)+'"></i>'+esc(a.name)+' '+fmt(a.ms)+' ('+a.pct+'%)</span>').join('')+'</div></div>':''
  const segs=(r.segments||[]).slice(0,18)
  const segHtml=segs.length?'<div class="box-sec"><b>AI 语义活动过程</b><div class="seg-list">'+segs.map(g=>{
   const dur=Math.max(30000,(g.end-g.start)+30000)
