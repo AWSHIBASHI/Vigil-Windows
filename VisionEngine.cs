@@ -1,0 +1,438 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Vigil;
+
+sealed record CloudModelPreset(string Id, string Label, string Hint);
+sealed record CloudProviderPreset(
+    string Id,
+    string Name,
+    string BaseUrl,
+    bool IsDomestic,
+    bool SupportsDisableThinking,
+    string Note,
+    CloudModelPreset[] Models);
+
+sealed record EngineRequest(
+    string Engine,       // "local" | "cloud"
+    string LocalModel,
+    string Provider,     // "siliconflow" | "aliyun" | "deepseek" | "custom"
+    string CloudModel,
+    string CustomUrl,
+    bool DirectDomestic);
+
+sealed record JudgeOutcome(string Level, string Detail, bool Cached = false, bool FromRule = false);
+sealed record TestOutcome(bool Ok, string Level, long Ms, string Message);
+
+static class VisionEngine {
+    static readonly HttpClient directHttp = BuildClient(useProxy: false);
+    static readonly HttpClient proxyHttp = BuildClient(useProxy: true);
+    static readonly ConcurrentDictionary<string, bool> noDisableThinking = new(StringComparer.OrdinalIgnoreCase);
+
+    public static readonly CloudProviderPreset[] Presets = {
+        new(
+            "siliconflow",
+            "硅基流动 SiliconFlow",
+            "https://api.siliconflow.cn/v1/",
+            true,
+            true,
+            "国内直连，新用户实名可领 16 元券；付费通道约 0.7 秒，免费模型高峰易排队",
+            new[] {
+                new CloudModelPreset("Qwen/Qwen3-VL-8B-Instruct", "Qwen3-VL-8B-Instruct（低价极速 · 推荐）", "纯非思考视觉模型，约 ¥4.8/月（50%跳过），可用代金券"),
+                new CloudModelPreset("Qwen/Qwen3.5-9B", "Qwen3.5-9B（更强理解 · 实测约 0.7s）", "原生视觉，约 ¥5.2/月（50%跳过），可用代金券"),
+                new CloudModelPreset("Qwen/Qwen3-VL-30B-A3B-Instruct", "Qwen3-VL-30B-A3B（MoE 激活3B）", "非思考大视觉模型，约 ¥6.7/月（50%跳过）"),
+                new CloudModelPreset("Qwen/Qwen3.5-4B", "Qwen3.5-4B（免费 · 高峰易排队）", "原生视觉免费池，可能需等待 10～20 秒")
+            }),
+        new(
+            "aliyun",
+            "阿里云百炼（华北2·北京）",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1/",
+            true,
+            true,
+            "国内直连，自动关闭思考模式；开 VPN 时建议保持直连开关开启",
+            new[] {
+                new CloudModelPreset("qwen3.7-flash", "qwen3.7-flash（付费最省 · 推荐）", "输入 ¥0.2/M 输出 ¥0.8/M，约 ¥1.9/月"),
+                new CloudModelPreset("qwen3.5-flash", "qwen3.5-flash（低价主力）", "输入 ¥0.2/M 输出 ¥2.0/M，约 ¥2.2/月"),
+                new CloudModelPreset("qwen3.8-flash", "qwen3.8-flash（含100万免费额度）", "北京新人 100 万 Token 免费试用")
+            }),
+        new(
+            "deepseek",
+            "DeepSeek 官方",
+            "https://api.deepseek.com/v1/",
+            true,
+            false,
+            "支持原生视觉，但工作日白天高峰较贵，更适合复盘或低频观察",
+            new[] {
+                new CloudModelPreset("deepseek-flash", "deepseek-flash（原生多模态）", "工作日高峰 ¥2/¥8，闲时半价")
+            }),
+        new(
+            "custom",
+            "自定义 OpenAI 兼容服务",
+            "",
+            false,
+            false,
+            "填写兼容 /chat/completions 的 HTTPS 接口地址与支持视觉的模型 ID",
+            Array.Empty<CloudModelPreset>())
+    };
+
+    public static string[] ProviderIds => Presets.Select(p => p.Id).ToArray();
+
+    public static CloudProviderPreset GetPreset(string id) =>
+        Presets.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ?? Presets[0];
+
+    static HttpClient BuildClient(bool useProxy) => new(new HttpClientHandler {
+        AllowAutoRedirect = false,
+        UseProxy = useProxy,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+    }) { Timeout = TimeSpan.FromSeconds(30) };
+
+    static Uri ResolveEndpoint(EngineRequest cfg, CloudProviderPreset preset) {
+        var raw = preset.Id == "custom" ? (cfg.CustomUrl ?? "").Trim() : preset.BaseUrl;
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new InvalidOperationException("请先在陪伴设置中填写接口地址");
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri))
+            throw new InvalidOperationException("接口地址格式无效");
+        var isLocal = uri.IsLoopback;
+        if (!isLocal && !uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("出于密钥安全考虑，公网云端接口仅支持 HTTPS");
+        var text = uri.ToString().TrimEnd('/');
+        if (text.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+            return new Uri(text);
+        return new Uri(text + "/chat/completions");
+    }
+
+    static HttpClient PickClient(EngineRequest cfg, CloudProviderPreset preset) {
+        bool bypassProxy = cfg.DirectDomestic && (preset.IsDomestic || IsDomesticHost(cfg.CustomUrl));
+        return bypassProxy ? directHttp : proxyHttp;
+    }
+
+    static bool IsDomesticHost(string? url) {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+        var h = u.Host.ToLowerInvariant();
+        return h.EndsWith(".cn") || h.EndsWith(".aliyuncs.com") || h.EndsWith(".deepseek.com") || h.EndsWith(".volces.com") || h.EndsWith(".bigmodel.cn");
+    }
+
+    public static string ParseLevel(string raw) {
+        if (string.IsNullOrWhiteSpace(raw)) throw new InvalidDataException("模型未返回内容");
+        var s = raw.Trim();
+        int start = s.IndexOf('{');
+        int end = s.LastIndexOf('}');
+        if (start >= 0 && end > start) s = s[start..(end + 1)];
+        using var doc = JsonDocument.Parse(s);
+        if (!doc.RootElement.TryGetProperty("level", out var lv))
+            throw new InvalidDataException("返回缺少 level 字段");
+        return (lv.GetString() ?? "").Trim().ToLowerInvariant() switch {
+            "related" => "related",
+            "away" => "away",
+            "unknown" => "unknown",
+            _ => throw new InvalidDataException("返回了无效标签")
+        };
+    }
+
+    static string ModelKey(string provider, string model) => (provider ?? "").Trim() + "|" + (model ?? "").Trim();
+
+    public static bool ShouldSendDisableThinking(CloudProviderPreset preset, string model) {
+        if (!preset.SupportsDisableThinking) return false;
+        var m = (model ?? "").Trim().ToLowerInvariant();
+        if (m == "") return false;
+        if (noDisableThinking.ContainsKey(ModelKey(preset.Id, m))) return false;
+        // 纯 Instruct 非思考视觉模型（如 Qwen3-VL-8B-Instruct / 30B-A3B-Instruct）不支持 enable_thinking 参数
+        if (m.Contains("-instruct") || m.Contains("qwen2.5-vl") || m.Contains("qwen2-vl")) return false;
+        return true;
+    }
+
+    public static async Task<string> JudgeCloudFrame(EngineRequest cfg, string apiKey, string goal, string base64Jpeg, CancellationToken ct) {
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException("尚未配置云端 API Key");
+        var model = (cfg.CloudModel ?? "").Trim();
+        if (model == "")
+            throw new InvalidOperationException("请先选择或填写云端模型");
+        var preset = GetPreset(cfg.Provider);
+        var endpoint = ResolveEndpoint(cfg, preset);
+        var client = PickClient(cfg, preset);
+
+        var body = new Dictionary<string, object> {
+            ["model"] = model,
+            ["temperature"] = 0,
+            ["max_tokens"] = 60,
+            ["stream"] = false,
+            ["messages"] = new object[] {
+                new { role = "system", content = LocalVision.VisionSystemPrompt },
+                new {
+                    role = "user",
+                    content = new object[] {
+                        new { type = "text", text = "任务：" + goal },
+                        new { type = "image_url", image_url = new { url = "data:image/jpeg;base64," + base64Jpeg } }
+                    }
+                }
+            }
+        };
+        if (ShouldSendDisableThinking(preset, model)) body["enable_thinking"] = false;
+
+        var content = await SendOpenAICompat(client, endpoint, apiKey, preset.Id, model, body, ct);
+        return ParseLevel(content);
+    }
+
+    public static async Task<string> Reflect(EngineRequest cfg, SecretStore secrets, string facts, CancellationToken ct) {
+        if (cfg.Engine != "cloud")
+            return await LocalVision.Reflect(cfg.LocalModel, facts, ct);
+
+        var apiKey = secrets.Get(cfg.Provider);
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException("尚未配置云端 API Key");
+        var model = (cfg.CloudModel ?? "").Trim();
+        if (model == "")
+            throw new InvalidOperationException("请先选择或填写云端模型");
+
+        var preset = GetPreset(cfg.Provider);
+        var endpoint = ResolveEndpoint(cfg, preset);
+        var client = PickClient(cfg, preset);
+
+        var body = new Dictionary<string, object> {
+            ["model"] = model,
+            ["temperature"] = 0.25,
+            ["max_tokens"] = 180,
+            ["stream"] = false,
+            ["messages"] = new object[] {
+                new { role = "system", content = LocalVision.ReflectSystemPrompt },
+                new { role = "user", content = facts }
+            }
+        };
+        if (ShouldSendDisableThinking(preset, model)) body["enable_thinking"] = false;
+
+        var text = (await SendOpenAICompat(client, endpoint, apiKey, preset.Id, model, body, ct)).Trim();
+        if (string.IsNullOrEmpty(text)) throw new InvalidDataException("云端模型返回为空");
+        return text;
+    }
+
+    static async Task<string> SendOpenAICompat(HttpClient client, Uri endpoint, string apiKey, string providerId, string model, Dictionary<string, object> payload, CancellationToken ct) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+            using var res = await client.SendAsync(req, ct);
+            var text = await res.Content.ReadAsStringAsync(ct);
+            if (!res.IsSuccessStatusCode) {
+                if (attempt == 0
+                    && res.StatusCode == HttpStatusCode.BadRequest
+                    && payload.ContainsKey("enable_thinking")
+                    && text.Contains("enable_thinking", StringComparison.OrdinalIgnoreCase)) {
+                    noDisableThinking[ModelKey(providerId, model)] = true;
+                    payload.Remove("enable_thinking");
+                    continue;
+                }
+                throw new HttpRequestException(FriendlyHttpError(res.StatusCode, text), null, res.StatusCode);
+            }
+            using var doc = JsonDocument.Parse(text);
+            var msg = doc.RootElement.GetProperty("choices")[0].GetProperty("message");
+            if (!msg.TryGetProperty("content", out var c)) throw new InvalidDataException("接口返回缺少 content");
+            if (c.ValueKind == JsonValueKind.String) return c.GetString() ?? "";
+            if (c.ValueKind == JsonValueKind.Array) {
+                var sb = new StringBuilder();
+                foreach (var item in c.EnumerateArray()) {
+                    if (item.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                        sb.Append(t.GetString());
+                }
+                return sb.ToString();
+            }
+            throw new InvalidDataException("无法解析模型返回格式");
+        }
+        throw new InvalidDataException("请求重试失败");
+    }
+
+    static string FriendlyHttpError(HttpStatusCode code, string body) {
+        var snippet = "";
+        try {
+            using var d = JsonDocument.Parse(body);
+            if (d.RootElement.TryGetProperty("error", out var err)) {
+                if (err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m))
+                    snippet = m.GetString() ?? "";
+                else if (err.ValueKind == JsonValueKind.String)
+                    snippet = err.GetString() ?? "";
+            } else if (d.RootElement.TryGetProperty("message", out var m2)) {
+                snippet = m2.GetString() ?? "";
+            }
+        } catch { }
+        if (snippet.Length > 90) snippet = snippet[..90] + "…";
+
+        return code switch {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "API Key 无效、未实名或无调用权限",
+            HttpStatusCode.TooManyRequests => "触发平台限速或额度不足（429）",
+            HttpStatusCode.NotFound => "模型名称不存在或接口路径有误（404）",
+            HttpStatusCode.BadRequest => "请求参数不被支持（400）" + (snippet != "" ? "：" + snippet : ""),
+            _ => $"服务返回异常（{(int)code}）" + (snippet != "" ? "：" + snippet : "")
+        };
+    }
+
+    public static string FriendlyException(Exception ex, bool isCloud, bool directDomestic) {
+        if (ex is InvalidOperationException or InvalidDataException) return ex.Message;
+        if (ex is HttpRequestException hre) {
+            if (hre.StatusCode.HasValue) return hre.Message;
+            return isCloud
+                ? (directDomestic ? "无法连接云端接口，请检查网络或切换代理模式" : "代理连接失败，可尝试开启“国内直连”")
+                : "无法连接本机 Ollama（127.0.0.1:11434）";
+        }
+        if (ex is TaskCanceledException) {
+            return isCloud
+                ? (directDomestic ? "云端响应超时，请稍后重试" : "请求超时，若开着 VPN 请开启“国内直连”")
+                : "本机模型响应超时";
+        }
+        return "调用失败：" + ex.Message;
+    }
+
+    public static async Task<TestOutcome> TestConnection(EngineRequest cfg, SecretStore secrets, CancellationToken ct) {
+        var sw = Stopwatch.StartNew();
+        try {
+            var sample = LocalVision.Capture(sample: true);
+            string level;
+            if (cfg.Engine == "cloud") {
+                level = await JudgeCloudFrame(cfg, secrets.Get(cfg.Provider), "整理访谈结果，撰写研究报告", sample.Base64Jpeg, ct);
+            } else {
+                if (string.IsNullOrWhiteSpace(cfg.LocalModel))
+                    return new TestOutcome(false, "", 0, "未选择本地视觉模型");
+                level = await LocalVision.JudgeFrame(cfg.LocalModel, "整理访谈结果，撰写研究报告", sample.Base64Jpeg, ct);
+            }
+            sw.Stop();
+            var label = level switch { "related" => "相关", "away" => "偏离", _ => "未知" };
+            var mode = cfg.Engine == "cloud" ? (cfg.DirectDomestic ? "云端直连" : "云端(代理)") : "本地 Ollama";
+            return new TestOutcome(true, level, sw.ElapsedMilliseconds, $"{mode}连接正常 · 虚构样图判为「{label}」· 耗时 {sw.ElapsedMilliseconds} ms");
+        } catch (Exception ex) {
+            sw.Stop();
+            return new TestOutcome(false, "", sw.ElapsedMilliseconds, FriendlyException(ex, cfg.Engine == "cloud", cfg.DirectDomestic));
+        }
+    }
+}
+
+sealed class ScreenGuard {
+    static readonly HashSet<string> QuietProcesses = new(StringComparer.OrdinalIgnoreCase) {
+        "LockApp", "ShellExperienceHost", "StartMenuExperienceHost",
+        "SearchHost", "SearchApp", "SystemSettings",
+        "ScreenClippingHost", "SnippingTool", "Taskmgr",
+        "CredentialUIBroker", "UserOOBEBroker", "LogonUI", "PickerHost"
+    };
+
+    static readonly string[] QuietTitleExact = {
+        "新标签页", "new tab", "无标题", "untitled", "未命名", "未命名文档",
+        "空白页", "about:blank", "program manager", "任务切换", "task switching",
+        "开始", "start", "设置", "settings", "系统设置"
+    };
+
+    static readonly string[] QuietTitlePrefix = {
+        "新标签页 -", "new tab -", "页面加载中", "正在加载", "loading",
+        "正在连接", "连接中断", "无法访问", "等待共享", "此消息已隐藏",
+        "文档已加密", "请输入密码", "请输入口令"
+    };
+
+    IntPtr lastHwnd;
+    string lastTitle = "";
+    DateTime lastSwitchUtc = DateTime.MinValue;
+
+    bool hasCache;
+    string cacheTask = "";
+    IntPtr cacheHwnd;
+    string cacheTitle = "";
+    ulong cacheHash;
+    string cacheLevel = "";
+    DateTime cacheTimeUtc = DateTime.MinValue;
+
+    public void Reset() {
+        hasCache = false;
+        cacheTask = "";
+        cacheHwnd = IntPtr.Zero;
+        cacheTitle = "";
+        cacheHash = 0;
+        cacheLevel = "";
+        cacheTimeUtc = DateTime.MinValue;
+    }
+
+    public WindowSnapshot ObserveForeground(DateTime nowUtc) {
+        var snap = LocalVision.Foreground();
+        if (snap.Handle != lastHwnd || !string.Equals(snap.Title, lastTitle, StringComparison.Ordinal)) {
+            lastHwnd = snap.Handle;
+            lastTitle = snap.Title;
+            lastSwitchUtc = nowUtc;
+        }
+        return snap;
+    }
+
+    public static bool IsAmbiguousWindow(WindowSnapshot snap) {
+        if (snap.Handle == IntPtr.Zero) return true;
+        if (QuietProcesses.Contains(snap.ProcessName)) return true;
+
+        var title = (snap.Title ?? "").Trim();
+        if (title == "") return true;
+
+        var lower = title.ToLowerInvariant();
+        if (snap.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)
+            && (lower is "program manager" or "任务切换" or "task switching" or "开始" or "start"))
+            return true;
+
+        if (snap.ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)
+            && (lower is "设置" or "settings"))
+            return true;
+
+        foreach (var exact in QuietTitleExact)
+            if (lower == exact) return true;
+
+        foreach (var prefix in QuietTitlePrefix)
+            if (lower.StartsWith(prefix, StringComparison.Ordinal)) return true;
+
+        return false;
+    }
+
+    public async Task<JudgeOutcome> Evaluate(EngineRequest cfg, SecretStore secrets, string goal, CancellationToken ct) {
+        var now = DateTime.UtcNow;
+        var snap = ObserveForeground(now);
+
+        if (snap.Handle == IntPtr.Zero || snap.ProcessId == Environment.ProcessId)
+            return new JudgeOutcome("skip", "等待切换到工作窗口");
+
+        if (lastSwitchUtc != DateTime.MinValue && (now - lastSwitchUtc).TotalSeconds < 8)
+            return new JudgeOutcome("skip", "刚切换窗口，稍候观察");
+
+        if (IsAmbiguousWindow(snap))
+            return new JudgeOutcome("unknown", "空白或系统窗口，保持静默", FromRule: true);
+
+        ct.ThrowIfCancellationRequested();
+        var frame = LocalVision.Capture(sample: false);
+        ct.ThrowIfCancellationRequested();
+
+        // 静态画面去重：同任务同窗口、64-bit dHash 汉明距离 <= 6、距上次分析 < 120s，
+        // 且上次结果不是 away（偏离状态绝不靠复用凑成第二次提醒）。
+        if (hasCache
+            && cacheLevel != "away"
+            && cacheTask == goal
+            && cacheHwnd == snap.Handle
+            && cacheTitle == snap.Title
+            && (now - cacheTimeUtc).TotalSeconds < 120
+            && LocalVision.Hamming(frame.DHash, cacheHash) <= 6) {
+            return new JudgeOutcome(cacheLevel, "画面未变化，沿用上次判断", Cached: true);
+        }
+
+        string level = cfg.Engine == "cloud"
+            ? await VisionEngine.JudgeCloudFrame(cfg, secrets.Get(cfg.Provider), goal, frame.Base64Jpeg, ct)
+            : await LocalVision.JudgeFrame(cfg.LocalModel, goal, frame.Base64Jpeg, ct);
+
+        hasCache = true;
+        cacheTask = goal;
+        cacheHwnd = snap.Handle;
+        cacheTitle = snap.Title;
+        cacheHash = frame.DHash;
+        cacheLevel = level;
+        cacheTimeUtc = DateTime.UtcNow;
+
+        return new JudgeOutcome(level, "");
+    }
+}

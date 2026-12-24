@@ -1,0 +1,14 @@
+bin/
+obj/
+*.user
+artifacts/
+release/
+release-*/
+model-check.txt
+self-test.txt
+VigilDev.exe
+secrets.dat
+sessions.json
+*.bak
+bench/runtime/
+bench/__pycache__/

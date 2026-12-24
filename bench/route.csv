@@ -1,0 +1,16 @@
+url,status,ms
+https://dashscope.aliyuncs.com/compatible-mode/v1/models,ReadTimeout,7022
+https://api.siliconflow.cn/v1/models,401,508
+https://api.deepseek.com/models,401,480
+https://dashscope.aliyuncs.com/compatible-mode/v1/models,ReadTimeout,7023
+https://api.siliconflow.cn/v1/models,401,518
+https://api.deepseek.com/models,401,469
+https://dashscope.aliyuncs.com/compatible-mode/v1/models,SSLError,5016
+https://api.siliconflow.cn/v1/models,SSLError,5015
+https://api.deepseek.com/models,SSLError,5013
+https://dashscope.aliyuncs.com/compatible-mode/v1/models,ReadTimeout,7019
+https://api.siliconflow.cn/v1/models,401,1556
+https://api.deepseek.com/models,401,1582
+https://dashscope.aliyuncs.com/compatible-mode/v1/models,ReadTimeout,7024
+https://api.siliconflow.cn/v1/models,401,569
+https://api.deepseek.com/models,401,438

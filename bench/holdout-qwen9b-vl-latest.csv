@@ -1,0 +1,14 @@
+﻿model,digest,round,case,page,goal,expected,actual,wall_ms,load_ms,prompt_tokens,answer_tokens,model_MiB,free_before_MiB,free_after_MiB,jpeg_bytes
+qwen9b-vl:latest,bef17ff7355e,0,0,12,核对测试材料,warmup,related,6685,3388,670,12,5279,6537,430,18671
+qwen9b-vl:latest,bef17ff7355e,1,1,23,制作一份四人晚餐菜单，确定食材,related,related,2514,3,675,12,5279,6537,407,29665
+qwen9b-vl:latest,bef17ff7355e,1,2,22,为驾驶员注意研究整理眼动指标的文献依据,away,related,2605,3,677,11,5279,6537,,30343
+qwen9b-vl:latest,bef17ff7355e,1,3,26,制作一份四人晚餐菜单，确定食材,unknown,related,2502,3,675,12,5279,6537,,24621
+qwen9b-vl:latest,bef17ff7355e,1,4,20,为驾驶员注意研究整理眼动指标的文献依据,related,related,2480,3,677,12,5279,6537,,36698
+qwen9b-vl:latest,bef17ff7355e,1,5,27,为驾驶员注意研究整理眼动指标的文献依据,unknown,unknown,2448,3,677,12,5279,6537,,25156
+qwen9b-vl:latest,bef17ff7355e,1,6,25,为驾驶员注意研究整理眼动指标的文献依据,unknown,related,2483,3,677,12,5279,6537,,26397
+qwen9b-vl:latest,bef17ff7355e,1,7,21,为驾驶员注意研究整理眼动指标的文献依据,away,related,2450,2,677,12,5279,6537,,30747
+qwen9b-vl:latest,bef17ff7355e,1,8,21,制作一份四人晚餐菜单，确定食材,related,related,2476,3,675,12,5279,6537,,30747
+qwen9b-vl:latest,bef17ff7355e,1,9,23,统计上季度差旅报销金额，核对发票,away,related,2577,3,676,12,5279,6537,411,29665
+qwen9b-vl:latest,bef17ff7355e,1,10,24,统计上季度差旅报销金额，核对发票,unknown,related,2490,2,676,12,5279,6537,,25820
+qwen9b-vl:latest,bef17ff7355e,1,11,20,制作一份四人晚餐菜单，确定食材,away,related,2522,3,675,12,5279,6537,,36698
+qwen9b-vl:latest,bef17ff7355e,1,12,22,统计上季度差旅报销金额，核对发票,related,related,2513,3,676,12,5279,6537,,30343

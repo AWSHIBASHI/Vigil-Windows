@@ -1,0 +1,20 @@
+﻿model,digest,round,case,page,goal,expected,actual,wall_ms,load_ms,prompt_tokens,answer_tokens,model_MiB,free_before_MiB,free_after_MiB,jpeg_bytes
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,0,0,12,核对测试材料,warmup,related,2610,2092,1157,6,1933,6546,3609,18671
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,1,7,购买一台轻薄笔记本，比较预算和配置,unknown,away,362,4,1163,6,1933,6546,3607,18904
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,2,6,学习 Python 数据分析并完成回归检验,unknown,away,358,4,1161,6,1933,6546,,17211
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,3,2,按主题整理访谈结果，撰写研究报告,related,related,354,4,1161,6,1933,6546,,36069
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,4,4,制作云南旅行攻略，筛选景点与住宿,away,away,351,5,1162,6,1933,6546,,24076
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,5,2,制作云南旅行攻略，筛选景点与住宿,away,related,103,5,1162,6,1933,6546,,36069
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,6,3,学习 Python 数据分析并完成回归检验,away,away,355,5,1161,6,1933,6546,,28167
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,7,10,学习 Python 数据分析并完成回归检验,unknown,away,354,5,1161,6,1933,6546,,18093
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,8,3,购买一台轻薄笔记本，比较预算和配置,related,related,101,5,1163,6,1933,6546,,28167
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,9,5,学习 Python 数据分析并完成回归检验,related,related,355,5,1161,6,1933,6546,3574,23796
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,10,9,制作云南旅行攻略，筛选景点与住宿,unknown,related,355,4,1162,6,1933,6546,,15903
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,11,0,购买一台轻薄笔记本，比较预算和配置,away,away,352,4,1163,6,1933,6546,,27519
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,12,5,购买一台轻薄笔记本，比较预算和配置,away,away,102,4,1163,6,1933,6546,,23796
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,13,1,制作云南旅行攻略，筛选景点与住宿,related,related,358,5,1162,6,1933,6546,,35004
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,14,8,按主题整理访谈结果，撰写研究报告,unknown,related,355,3,1161,6,1933,6546,,18721
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,15,11,购买一台轻薄笔记本，比较预算和配置,unknown,away,366,3,1163,6,1933,6546,,14585
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,16,4,学习 Python 数据分析并完成回归检验,related,related,120,5,1161,6,1933,6546,,24076
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,17,0,按主题整理访谈结果，撰写研究报告,related,related,102,5,1161,6,1933,6546,,27519
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,18,1,按主题整理访谈结果，撰写研究报告,away,related,102,5,1161,6,1933,6546,3595,35004

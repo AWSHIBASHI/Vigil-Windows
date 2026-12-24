@@ -1,0 +1,20 @@
+﻿model,digest,round,case,page,goal,expected,actual,wall_ms,load_ms,prompt_tokens,answer_tokens,model_MiB,free_before_MiB,free_after_MiB,jpeg_bytes
+qwen9b-vl:latest,bef17ff7355e,0,0,12,核对测试材料,warmup,related,6600,3377,696,6,5279,6534,356,18671
+qwen9b-vl:latest,bef17ff7355e,1,1,7,购买一台轻薄笔记本，比较预算和配置,unknown,unknown,2495,2,702,6,5279,6534,363,18904
+qwen9b-vl:latest,bef17ff7355e,1,2,6,学习 Python 数据分析并完成回归检验,unknown,unknown,2448,2,700,6,5279,6534,,17211
+qwen9b-vl:latest,bef17ff7355e,1,3,2,按主题整理访谈结果，撰写研究报告,related,related,2443,3,701,6,5279,6534,,36069
+qwen9b-vl:latest,bef17ff7355e,1,4,4,制作云南旅行攻略，筛选景点与住宿,away,away,2486,3,702,6,5279,6534,,24076
+qwen9b-vl:latest,bef17ff7355e,1,5,2,制作云南旅行攻略，筛选景点与住宿,away,away,2477,4,702,6,5279,6534,,36069
+qwen9b-vl:latest,bef17ff7355e,1,6,3,学习 Python 数据分析并完成回归检验,away,away,2418,3,700,6,5279,6534,,28167
+qwen9b-vl:latest,bef17ff7355e,1,7,10,学习 Python 数据分析并完成回归检验,unknown,unknown,2437,2,700,6,5279,6534,,18093
+qwen9b-vl:latest,bef17ff7355e,1,8,3,购买一台轻薄笔记本，比较预算和配置,related,related,2425,3,702,6,5279,6534,,28167
+qwen9b-vl:latest,bef17ff7355e,1,9,5,学习 Python 数据分析并完成回归检验,related,related,2443,3,700,6,5279,6534,371,23796
+qwen9b-vl:latest,bef17ff7355e,1,10,9,制作云南旅行攻略，筛选景点与住宿,unknown,unknown,2472,2,702,6,5279,6534,,15903
+qwen9b-vl:latest,bef17ff7355e,1,11,0,购买一台轻薄笔记本，比较预算和配置,away,away,2409,2,702,6,5279,6534,,27519
+qwen9b-vl:latest,bef17ff7355e,1,12,5,购买一台轻薄笔记本，比较预算和配置,away,away,2458,3,702,6,5279,6534,,23796
+qwen9b-vl:latest,bef17ff7355e,1,13,1,制作云南旅行攻略，筛选景点与住宿,related,related,2474,3,702,6,5279,6534,,35004
+qwen9b-vl:latest,bef17ff7355e,1,14,8,按主题整理访谈结果，撰写研究报告,unknown,unknown,2517,3,701,6,5279,6534,,18721
+qwen9b-vl:latest,bef17ff7355e,1,15,11,购买一台轻薄笔记本，比较预算和配置,unknown,unknown,2428,2,702,6,5279,6534,,14585
+qwen9b-vl:latest,bef17ff7355e,1,16,4,学习 Python 数据分析并完成回归检验,related,related,2416,2,700,6,5279,6534,,24076
+qwen9b-vl:latest,bef17ff7355e,1,17,0,按主题整理访谈结果，撰写研究报告,related,related,2432,3,701,6,5279,6534,,27519
+qwen9b-vl:latest,bef17ff7355e,1,18,1,按主题整理访谈结果，撰写研究报告,away,away,2413,3,701,6,5279,6534,371,35004

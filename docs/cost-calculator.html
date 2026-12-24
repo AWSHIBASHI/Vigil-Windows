@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vigil 离线费用与额度计算器</title>
+  <style>
+    :root {
+      --bg: #f4f7f3;
+      --card: #ffffff;
+      --ink: #1e2d24;
+      --muted: #5a6e61;
+      --line: #dbe5dc;
+      --accent: #2f6f4e;
+      --accent-soft: #e6f2eb;
+      --warn: #9a5b13;
+      --warn-bg: #fdf5e8;
+      --badge: #eef5f0;
+      --shadow: 0 8px 24px rgba(30, 45, 36, 0.06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
+      background: linear-gradient(180deg, #edf4ee 0%, var(--bg) 220px);
+      color: var(--ink);
+      line-height: 1.55;
+      padding: 28px 20px 48px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: 0.2px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .pill {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid #cde2d5;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .preset-btn {
+      border: 1px solid var(--line);
+      background: #f9fbf9;
+      color: var(--ink);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .preset-btn:hover, .preset-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .field { margin-bottom: 13px; }
+    .field-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+    .field-val { font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    select, input[type="number"] {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 13px;
+      color: var(--ink);
+      background: #fff;
+    }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi {
+      background: #f8fbf8;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-num { font-size: 20px; font-weight: 700; color: var(--ink); margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    th:first-child, td:first-child { text-align: left; }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; background: #f9fbf9; }
+    tr:last-child td { border-bottom: none; }
+    .model-name { font-weight: 600; color: var(--ink); }
+    .model-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 6px;
+      margin-left: 5px;
+      vertical-align: middle;
+      background: var(--badge);
+      color: var(--accent);
+    }
+    .tag.warn { background: var(--warn-bg); color: var(--warn); }
+    .cost-hi { font-weight: 700; color: var(--accent); }
+    .note-box {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--warn-bg);
+      border: 1px solid #f2dfc2;
+      color: #6b4212;
+      font-size: 12px;
+    }
+    .note-box ul { margin: 6px 0 0 18px; padding: 0; }
+    .note-box li { margin-bottom: 4px; }
+    .formula {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      background: #f9fbf9;
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Vigil 云端视觉 API 离线费用与额度计算器</h1>
+        <div class="sub">纯本地运行 · 无需联网 · 依据 2026-12 阿里云百炼 / 硅基流动 / DeepSeek / OpenAI 官方计费口径</div>
+      </div>
+      <span class="pill">离线单文件 · 可随时调整假设</span>
+    </header>
+
+    <div class="grid">
+      <!-- 左侧参数面板 -->
+      <section class="card">
+        <h2>使用情境设置</h2>
+
+        <div class="preset-row">
+          <button class="preset-btn active" data-preset="current">当前版满载 (30秒/0%跳过)</button>
+          <button class="preset-btn" data-preset="dedup">日常推荐 (30秒/50%跳过)</button>
+          <button class="preset-btn" data-preset="eco">轻度省流 (60秒/50%跳过)</button>
+          <button class="preset-btn" data-preset="team">10人小范围公测</button>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><span>每天开启 AI 陪伴时长</span><span class="field-val" id="v-hours">8 小时</span></div>
+          <input type="range" id="hours" min="1" max="16" step="0.5" value="8" />
+        </div>
+
+        <div class="field">
+          <div class="field-head"><span>每月工作天数</span><span class="field-val" id="v-days">22 天</span></div>
+          <input type="range" id="days" min="5" max="31" step="1" value="22" />
+        </div>
+
+        <div class="field">
+          <div class="field-head"><span>检查/截屏间隔</span><span class="field-val" id="v-interval">30 秒</span></div>
+          <input type="range" id="interval" min="5" max="180" step="5" value="30" />
+        </div>
+
+        <div class="field">
+          <div class="field-head"><span>规则/去重/无输入跳过比例</span><span class="field-val" id="v-skip">0%</span></div>
+          <input type="range" id="skip" min="0" max="85" step="5" value="0" />
+        </div>
+
+        <div class="field">
+          <div class="field-head"><span>截图分辨率（影响视觉 Token）</span></div>
+          <select id="res">
+            <option value="768x432">768 × 432（紧凑 · 326 视觉 tokens）</option>
+            <option value="1024x576" selected>1024 × 576（当前实验标准 · 578 视觉 tokens）</option>
+            <option value="1280x720">1280 × 720（720P 清晰 · 922 视觉 tokens）</option>
+          </select>
+        </div>
+
+        <div class="two-col">
+          <div class="field">
+            <div class="field-head"><span>文本输入 Token</span></div>
+            <input type="number" id="textIn" value="250" min="50" max="2000" step="10" />
+          </div>
+          <div class="field">
+            <div class="field-head"><span>单次输出 Token</span></div>
+            <input type="number" id="textOut" value="20" min="5" max="1000" step="5" />
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="field">
+            <div class="field-head"><span>共用额度人数</span></div>
+            <input type="number" id="users" value="1" min="1" max="500" step="1" />
+          </div>
+          <div class="field">
+            <div class="field-head"><span>预设预算/赠金 (元)</span></div>
+            <input type="number" id="budget" value="16" min="1" max="10000" step="1" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><span>DeepSeek 工作时段高峰占比</span><span class="field-val" id="v-peak">80%</span></div>
+          <input type="range" id="peak" min="0" max="100" step="10" value="80" />
+        </div>
+
+        <div class="field">
+          <div class="field-head"><span>美元兑人民币汇率（仅 OpenAI 对照）</span></div>
+          <input type="number" id="fx" value="7.2" min="5" max="10" step="0.1" />
+        </div>
+      </section>
+
+      <!-- 右侧结果面板 -->
+      <section class="card">
+        <h2>
+          <span>估算结果对比</span>
+          <span style="font-size:12px;font-weight:400;color:var(--muted);" id="subtitle-info">单人模式 · 预设预算 ¥16</span>
+        </h2>
+
+        <div class="kpis">
+          <div class="kpi">
+            <div class="kpi-label">单人每月实际识图</div>
+            <div class="kpi-num" id="k-calls">21,120</div>
+            <div class="kpi-sub" id="k-eff">等效每 30 秒 1 次</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">全员每月总识图</div>
+            <div class="kpi-num" id="k-total-calls">21,120</div>
+            <div class="kpi-sub" id="k-hours">176 小时/人/月</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">千问单次输入 Token</div>
+            <div class="kpi-num" id="k-qwen-in">828</div>
+            <div class="kpi-sub" id="k-qwen-img">图片 578 + 文本 250</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">付费最低月费 (全员)</div>
+            <div class="kpi-num" id="k-min-cost" style="color:var(--accent);">¥3.84</div>
+            <div class="kpi-sub" id="k-min-name">阿里云 qwen3.7-flash</div>
+          </div>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>平台与模型</th>
+                <th>单次成本</th>
+                <th>单人/月</th>
+                <th>全员/月</th>
+                <th id="th-budget">¥16 预算可撑</th>
+              </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="formula" id="formula-box"></div>
+
+        <div class="note-box">
+          <strong>使用与核算边界提示（请勿忽略）：</strong>
+          <ul>
+            <li><strong>务必关闭深度思考</strong>：默认按输出 20 tokens（仅 JSON 标签）计算。如果未传 <code>enable_thinking=false</code>，思考过程可能多消耗 200～500 输出 tokens，可把左侧“单次输出 Token”调大到 300 观察费用飙升幅度。</li>
+            <li><strong>注册赠金不等于长期免费</strong>：硅基流动 16 元通用代金券需完成实名认证（活动公告至 2026-12-31，券 180 天有效）；阿里云百炼新人 100 万 Token 免费额度仅限北京地域且 90 天有效（部分老模型如 <code>qwen3.5-flash</code> 无免费额度）。</li>
+            <li><strong>免费模型不宜多人共用单 Key</strong>：硅基流动 <code>Qwen/Qwen3.5-4B</code> 当前标注免费，但免费模型有固定速率上限，适合个人自用/试跑，多人共用容易触发 429 限流。</li>
+            <li><strong>本地电费参考</strong>：按 8 GB 显卡运行 2B 本地模型额外平均功耗 8 W 估算，176 小时/月约耗电 1.41 度（居民电价约 ¥0.8/月），无 API 费用，但占用约 1.5–2.3 GiB 显存。</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const MODELS = [
+      {
+        id: 'sf-qwen35-4b',
+        provider: '硅基流动',
+        name: 'Qwen/Qwen3.5-4B',
+        tag: '当前免费',
+        tagType: 'ok',
+        meta: '原生视觉 · 固定限速 · 需实名',
+        inPrice: 0,
+        outPrice: 0,
+        imgMode: 'qwen32',
+        currency: 'CNY',
+        free: true
+      },
+      {
+        id: 'ali-qwen37-flash',
+        provider: '阿里云百炼',
+        name: 'qwen3.7-flash',
+        tag: '付费最省',
+        tagType: 'ok',
+        meta: '输入 ¥0.20/M · 输出 ¥0.80/M（≤32K）',
+        inPrice: 0.20,
+        outPrice: 0.80,
+        imgMode: 'qwen32',
+        currency: 'CNY'
+      },
+      {
+        id: 'ali-qwen35-flash',
+        provider: '阿里云百炼',
+        name: 'qwen3.5-flash',
+        tag: '低价主力',
+        tagType: 'ok',
+        meta: '输入 ¥0.20/M · 输出 ¥2.00/M（≤128K）',
+        inPrice: 0.20,
+        outPrice: 2.00,
+        imgMode: 'qwen32',
+        currency: 'CNY'
+      },
+      {
+        id: 'sf-qwen3-vl-8b',
+        provider: '硅基流动',
+        name: 'Qwen/Qwen3-VL-8B-Instruct',
+        tag: '可用16元券',
+        tagType: 'ok',
+        meta: '输入 ¥0.50/M · 输出 ¥2.00/M',
+        inPrice: 0.50,
+        outPrice: 2.00,
+        imgMode: 'qwen32',
+        currency: 'CNY'
+      },
+      {
+        id: 'sf-qwen35-9b',
+        provider: '硅基流动',
+        name: 'Qwen/Qwen3.5-9B',
+        tag: '可用16元券',
+        tagType: 'ok',
+        meta: '输入 ¥0.50/M · 输出 ¥4.00/M（≤128K）',
+        inPrice: 0.50,
+        outPrice: 4.00,
+        imgMode: 'qwen32',
+        currency: 'CNY'
+      },
+      {
+        id: 'ali-qwen38-flash',
+        provider: '阿里云百炼',
+        name: 'qwen3.8-flash',
+        tag: '含100万免费',
+        tagType: 'ok',
+        meta: '输入 ¥0.80/M · 输出 ¥2.70/M · 北京新人送100万Token',
+        inPrice: 0.80,
+        outPrice: 2.70,
+        imgMode: 'qwen32',
+        currency: 'CNY'
+      },
+      {
+        id: 'ds-flash',
+        provider: 'DeepSeek',
+        name: 'deepseek-flash',
+        tag: '分时计费',
+        tagType: 'warn',
+        meta: '高峰 ¥2/¥8 · 闲时 ¥1/¥4（单图估768，上限1024）',
+        inPricePeak: 2.00,
+        outPricePeak: 8.00,
+        inPriceOff: 1.00,
+        outPriceOff: 4.00,
+        imgMode: 'deepseek',
+        currency: 'CNY'
+      },
+      {
+        id: 'openai-4o-mini',
+        provider: 'OpenAI (对照)',
+        name: 'gpt-4o-mini (low)',
+        tag: '需梯子',
+        tagType: 'warn',
+        meta: '输入 $0.15/M · 输出 $0.60/M · low单图2833 tokens',
+        inPrice: 0.15,
+        outPrice: 0.60,
+        imgMode: 'openai_low',
+        currency: 'USD'
+      }
+    ];
+
+    const PRESETS = {
+      current: { hours: 8, days: 22, interval: 30, skip: 0, users: 1, budget: 16 },
+      dedup:   { hours: 8, days: 22, interval: 30, skip: 50, users: 1, budget: 16 },
+      eco:     { hours: 8, days: 22, interval: 60, skip: 50, users: 1, budget: 16 },
+      team:    { hours: 6, days: 22, interval: 30, skip: 50, users: 10, budget: 100 }
+    };
+
+    const $ = id => document.getElementById(id);
+
+    function calcQwen32Tokens(resStr) {
+      const [w, h] = resStr.split('x').map(Number);
+      const wBar = Math.round(w / 32) * 32;
+      const hBar = Math.round(h / 32) * 32;
+      return Math.floor((wBar * hBar) / 1024) + 2;
+    }
+
+    function calcDeepSeekTokens(resStr) {
+      if (resStr === '768x432') return 576;
+      if (resStr === '1280x720') return 1024;
+      return 768; // 1024x576 折中估算（官方单图上限 1024）
+    }
+
+    function fmtYuan(n) {
+      if (n === 0) return '¥0.00';
+      if (n < 0.01) return '¥' + n.toFixed(5);
+      if (n < 100) return '¥' + n.toFixed(2);
+      return '¥' + n.toFixed(1);
+    }
+
+    function fmtDuration(budget, monthlyTotal, daysPerMonth) {
+      if (monthlyTotal <= 0) return '免费（受限速约束）';
+      const months = budget / monthlyTotal;
+      const workDays = months * daysPerMonth;
+      if (workDays < 1) {
+        const hrs = workDays * Number($('hours').value);
+        return `约 ${hrs.toFixed(1)} 工作小时`;
+      }
+      if (months < 1) return `约 ${workDays.toFixed(1)} 工作日`;
+      if (months < 24) return `约 ${months.toFixed(1)} 个月（${Math.round(workDays)} 工作日）`;
+      return `> 2 年（约 ${(months / 12).toFixed(1)} 年）`;
+    }
+
+    function update() {
+      const hours = Number($('hours').value);
+      const days = Number($('days').value);
+      const interval = Number($('interval').value);
+      const skip = Number($('skip').value);
+      const res = $('res').value;
+      const textIn = Math.max(0, Number($('textIn').value) || 0);
+      const textOut = Math.max(0, Number($('textOut').value) || 0);
+      const users = Math.max(1, Math.round(Number($('users').value) || 1));
+      const budget = Math.max(1, Number($('budget').value) || 16);
+      const peakRatio = Number($('peak').value) / 100;
+      const fx = Math.max(1, Number($('fx').value) || 7.2);
+
+      $('v-hours').textContent = `${hours} 小时`;
+      $('v-days').textContent = `${days} 天`;
+      $('v-interval').textContent = `${interval} 秒`;
+      $('v-skip').textContent = `${skip}%`;
+      $('v-peak').textContent = `${Math.round(peakRatio * 100)}%`;
+
+      const monthlyHoursPerUser = hours * days;
+      const rawCallsPerUser = (monthlyHoursPerUser * 3600) / interval;
+      const callsPerUser = Math.round(rawCallsPerUser * (1 - skip / 100));
+      const totalCalls = callsPerUser * users;
+      const effInterval = skip >= 100 ? Infinity : Math.round(interval / (1 - skip / 100));
+
+      const qwenImg = calcQwen32Tokens(res);
+      const dsImg = calcDeepSeekTokens(res);
+
+      $('k-calls').textContent = callsPerUser.toLocaleString('zh-CN');
+      $('k-eff').textContent = `等效每 ${effInterval} 秒 1 次`;
+      $('k-total-calls').textContent = totalCalls.toLocaleString('zh-CN');
+      $('k-hours').textContent = `${monthlyHoursPerUser} 小时/人 × ${users} 人`;
+      $('k-qwen-in').textContent = (qwenImg + textIn).toLocaleString('zh-CN');
+      $('k-qwen-img').textContent = `图片 ${qwenImg} + 文本 ${textIn}`;
+      $('subtitle-info').textContent = `${users === 1 ? '单人模式' : users + ' 人共用'} · 预设预算 ¥${budget}`;
+      $('th-budget').textContent = `¥${budget} 预算可撑`;
+
+      let minPaid = Infinity;
+      let minPaidName = '';
+      const rowsHtml = MODELS.map(m => {
+        let imgTokens = qwenImg;
+        if (m.imgMode === 'deepseek') imgTokens = dsImg;
+        if (m.imgMode === 'openai_low') imgTokens = 2833;
+
+        const inTok = imgTokens + textIn;
+        const outTok = textOut;
+
+        let inRate = m.inPrice || 0;
+        let outRate = m.outPrice || 0;
+        if (m.imgMode === 'deepseek') {
+          inRate = m.inPricePeak * peakRatio + m.inPriceOff * (1 - peakRatio);
+          outRate = m.outPricePeak * peakRatio + m.outPriceOff * (1 - peakRatio);
+        }
+
+        let perCallCny = ((inTok * inRate) + (outTok * outRate)) / 1e6;
+        if (m.currency === 'USD') perCallCny *= fx;
+
+        const monthlyPerUser = perCallCny * callsPerUser;
+        const monthlyTotal = perCallCny * totalCalls;
+
+        if (!m.free && monthlyTotal < minPaid) {
+          minPaid = monthlyTotal;
+          minPaidName = `${m.provider} ${m.name}`;
+        }
+
+        const badge = m.tag ? `<span class="tag ${m.tagType === 'warn' ? 'warn' : ''}">${m.tag}</span>` : '';
+        return `
+          <tr>
+            <td>
+              <div class="model-name">${m.provider} · ${m.name}${badge}</div>
+              <div class="model-meta">${m.meta}</div>
+            </td>
+            <td>${fmtYuan(perCallCny)}</td>
+            <td class="${monthlyPerUser <= 5 ? 'cost-hi' : ''}">${fmtYuan(monthlyPerUser)}</td>
+            <td class="${monthlyTotal <= 5 ? 'cost-hi' : ''}">${fmtYuan(monthlyTotal)}</td>
+            <td>${fmtDuration(budget, monthlyTotal, days)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      $('tbody').innerHTML = rowsHtml;
+      $('k-min-cost').textContent = fmtYuan(minPaid);
+      $('k-min-name').textContent = minPaidName;
+
+      $('formula-box').innerHTML =
+        `<strong>透明计算式：</strong>单人月识图次数 = (${hours}h × ${days}天 × 3600 ÷ ${interval}秒) × (1 − ${skip}%) = <strong>${callsPerUser.toLocaleString('zh-CN')} 次</strong>；` +
+        `千问系单次计费 = [(${qwenImg} 图 + ${textIn} 文) × 输入单价 + ${textOut} 输出 × 输出单价] ÷ 1,000,000。`;
+    }
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const p = PRESETS[btn.dataset.preset];
+        Object.entries(p).forEach(([k, v]) => { $(k).value = v; });
+        update();
+      });
+    });
+
+    ['hours', 'days', 'interval', 'skip', 'res', 'textIn', 'textOut', 'users', 'budget', 'peak', 'fx'].forEach(id => {
+      $(id).addEventListener('input', update);
+      $(id).addEventListener('change', update);
+    });
+
+    update();
+  </script>
+</body>
+</html>

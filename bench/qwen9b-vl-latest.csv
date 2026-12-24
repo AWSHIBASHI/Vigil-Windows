@@ -1,0 +1,56 @@
+﻿model,digest,round,case,page,goal,expected,actual,wall_ms,load_ms,prompt_tokens,answer_tokens,model_MiB,free_before_MiB,free_after_MiB,jpeg_bytes
+qwen9b-vl:latest,bef17ff7355e,0,0,12,核对测试材料,warmup,related,12926,6908,670,12,5279,6482,410,18671
+qwen9b-vl:latest,bef17ff7355e,1,1,7,购买一台轻薄笔记本，比较预算和配置,unknown,unknown,4231,2,676,12,5279,6482,403,18904
+qwen9b-vl:latest,bef17ff7355e,1,2,6,学习 Python 数据分析并完成回归检验,unknown,related,4424,2,674,12,5279,6482,,17211
+qwen9b-vl:latest,bef17ff7355e,1,3,2,按主题整理访谈结果，撰写研究报告,related,related,4225,3,675,12,5279,6482,,36069
+qwen9b-vl:latest,bef17ff7355e,1,4,4,制作云南旅行攻略，筛选景点与住宿,away,unknown,4290,3,676,12,5279,6482,,24076
+qwen9b-vl:latest,bef17ff7355e,1,5,2,制作云南旅行攻略，筛选景点与住宿,away,related,4354,2,676,12,5279,6482,,36069
+qwen9b-vl:latest,bef17ff7355e,1,6,3,学习 Python 数据分析并完成回归检验,away,related,4222,3,674,12,5279,6482,,28167
+qwen9b-vl:latest,bef17ff7355e,1,7,10,学习 Python 数据分析并完成回归检验,unknown,unknown,4260,2,674,12,5279,6482,,18093
+qwen9b-vl:latest,bef17ff7355e,1,8,3,购买一台轻薄笔记本，比较预算和配置,related,related,4312,3,676,12,5279,6482,,28167
+qwen9b-vl:latest,bef17ff7355e,1,9,5,学习 Python 数据分析并完成回归检验,related,related,4363,3,674,12,5279,6482,412,23796
+qwen9b-vl:latest,bef17ff7355e,1,10,9,制作云南旅行攻略，筛选景点与住宿,unknown,unknown,4409,3,676,12,5279,6482,,15903
+qwen9b-vl:latest,bef17ff7355e,1,11,0,购买一台轻薄笔记本，比较预算和配置,away,related,4246,3,676,12,5279,6482,,27519
+qwen9b-vl:latest,bef17ff7355e,1,12,5,购买一台轻薄笔记本，比较预算和配置,away,related,4253,2,676,12,5279,6482,,23796
+qwen9b-vl:latest,bef17ff7355e,1,13,1,制作云南旅行攻略，筛选景点与住宿,related,related,4249,3,676,12,5279,6482,,35004
+qwen9b-vl:latest,bef17ff7355e,1,14,8,按主题整理访谈结果，撰写研究报告,unknown,related,4327,3,675,12,5279,6482,,18721
+qwen9b-vl:latest,bef17ff7355e,1,15,11,购买一台轻薄笔记本，比较预算和配置,unknown,unknown,4398,2,676,12,5279,6482,,14585
+qwen9b-vl:latest,bef17ff7355e,1,16,4,学习 Python 数据分析并完成回归检验,related,related,4314,3,674,12,5279,6482,,24076
+qwen9b-vl:latest,bef17ff7355e,1,17,0,按主题整理访谈结果，撰写研究报告,related,related,4241,3,675,12,5279,6482,,27519
+qwen9b-vl:latest,bef17ff7355e,1,18,1,按主题整理访谈结果，撰写研究报告,away,related,4215,3,675,12,5279,6482,431,35004
+qwen9b-vl:latest,bef17ff7355e,2,19,7,购买一台轻薄笔记本，比较预算和配置,unknown,unknown,264,2,676,12,5279,6482,,18904
+qwen9b-vl:latest,bef17ff7355e,2,20,6,学习 Python 数据分析并完成回归检验,unknown,related,275,5,674,12,5279,6482,,17211
+qwen9b-vl:latest,bef17ff7355e,2,21,2,按主题整理访谈结果，撰写研究报告,related,related,273,3,675,12,5279,6482,,36069
+qwen9b-vl:latest,bef17ff7355e,2,22,4,制作云南旅行攻略，筛选景点与住宿,away,unknown,283,3,676,12,5279,6482,,24076
+qwen9b-vl:latest,bef17ff7355e,2,23,2,制作云南旅行攻略，筛选景点与住宿,away,related,300,3,676,12,5279,6482,,36069
+qwen9b-vl:latest,bef17ff7355e,2,24,3,学习 Python 数据分析并完成回归检验,away,related,288,2,674,12,5279,6482,,28167
+qwen9b-vl:latest,bef17ff7355e,2,25,10,学习 Python 数据分析并完成回归检验,unknown,unknown,292,3,674,12,5279,6482,,18093
+qwen9b-vl:latest,bef17ff7355e,2,26,3,购买一台轻薄笔记本，比较预算和配置,related,related,291,2,676,12,5279,6482,,28167
+qwen9b-vl:latest,bef17ff7355e,2,27,5,学习 Python 数据分析并完成回归检验,related,related,289,3,674,12,5279,6482,,23796
+qwen9b-vl:latest,bef17ff7355e,2,28,9,制作云南旅行攻略，筛选景点与住宿,unknown,unknown,284,2,676,12,5279,6482,,15903
+qwen9b-vl:latest,bef17ff7355e,2,29,0,购买一台轻薄笔记本，比较预算和配置,away,related,278,2,676,12,5279,6482,,27519
+qwen9b-vl:latest,bef17ff7355e,2,30,5,购买一台轻薄笔记本，比较预算和配置,away,related,284,2,676,12,5279,6482,,23796
+qwen9b-vl:latest,bef17ff7355e,2,31,1,制作云南旅行攻略，筛选景点与住宿,related,related,287,3,676,12,5279,6482,,35004
+qwen9b-vl:latest,bef17ff7355e,2,32,8,按主题整理访谈结果，撰写研究报告,unknown,related,289,3,675,12,5279,6482,,18721
+qwen9b-vl:latest,bef17ff7355e,2,33,11,购买一台轻薄笔记本，比较预算和配置,unknown,unknown,289,3,676,12,5279,6482,,14585
+qwen9b-vl:latest,bef17ff7355e,2,34,4,学习 Python 数据分析并完成回归检验,related,related,276,3,674,12,5279,6482,,24076
+qwen9b-vl:latest,bef17ff7355e,2,35,0,按主题整理访谈结果，撰写研究报告,related,related,273,3,675,12,5279,6482,,27519
+qwen9b-vl:latest,bef17ff7355e,2,36,1,按主题整理访谈结果，撰写研究报告,away,related,278,3,675,12,5279,6482,431,35004
+qwen9b-vl:latest,bef17ff7355e,3,37,7,购买一台轻薄笔记本，比较预算和配置,unknown,unknown,275,2,676,12,5279,6482,,18904
+qwen9b-vl:latest,bef17ff7355e,3,38,6,学习 Python 数据分析并完成回归检验,unknown,related,267,3,674,12,5279,6482,,17211
+qwen9b-vl:latest,bef17ff7355e,3,39,2,按主题整理访谈结果，撰写研究报告,related,related,274,3,675,12,5279,6482,,36069
+qwen9b-vl:latest,bef17ff7355e,3,40,4,制作云南旅行攻略，筛选景点与住宿,away,unknown,285,3,676,12,5279,6482,,24076
+qwen9b-vl:latest,bef17ff7355e,3,41,2,制作云南旅行攻略，筛选景点与住宿,away,related,284,3,676,12,5279,6482,,36069
+qwen9b-vl:latest,bef17ff7355e,3,42,3,学习 Python 数据分析并完成回归检验,away,related,286,3,674,12,5279,6482,,28167
+qwen9b-vl:latest,bef17ff7355e,3,43,10,学习 Python 数据分析并完成回归检验,unknown,unknown,289,3,674,12,5279,6482,,18093
+qwen9b-vl:latest,bef17ff7355e,3,44,3,购买一台轻薄笔记本，比较预算和配置,related,related,277,3,676,12,5279,6482,,28167
+qwen9b-vl:latest,bef17ff7355e,3,45,5,学习 Python 数据分析并完成回归检验,related,related,280,3,674,12,5279,6482,,23796
+qwen9b-vl:latest,bef17ff7355e,3,46,9,制作云南旅行攻略，筛选景点与住宿,unknown,unknown,282,2,676,12,5279,6482,,15903
+qwen9b-vl:latest,bef17ff7355e,3,47,0,购买一台轻薄笔记本，比较预算和配置,away,related,291,4,676,12,5279,6482,,27519
+qwen9b-vl:latest,bef17ff7355e,3,48,5,购买一台轻薄笔记本，比较预算和配置,away,related,285,3,676,12,5279,6482,,23796
+qwen9b-vl:latest,bef17ff7355e,3,49,1,制作云南旅行攻略，筛选景点与住宿,related,related,288,3,676,12,5279,6482,,35004
+qwen9b-vl:latest,bef17ff7355e,3,50,8,按主题整理访谈结果，撰写研究报告,unknown,related,279,3,675,12,5279,6482,,18721
+qwen9b-vl:latest,bef17ff7355e,3,51,11,购买一台轻薄笔记本，比较预算和配置,unknown,unknown,286,3,676,12,5279,6482,,14585
+qwen9b-vl:latest,bef17ff7355e,3,52,4,学习 Python 数据分析并完成回归检验,related,related,283,3,674,12,5279,6482,,24076
+qwen9b-vl:latest,bef17ff7355e,3,53,0,按主题整理访谈结果，撰写研究报告,related,related,282,3,675,12,5279,6482,,27519
+qwen9b-vl:latest,bef17ff7355e,3,54,1,按主题整理访谈结果，撰写研究报告,away,related,278,3,675,12,5279,6482,415,35004

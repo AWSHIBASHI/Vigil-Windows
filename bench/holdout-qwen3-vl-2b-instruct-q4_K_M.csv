@@ -1,0 +1,14 @@
+﻿model,digest,round,case,page,goal,expected,actual,wall_ms,load_ms,prompt_tokens,answer_tokens,model_MiB,free_before_MiB,free_after_MiB,jpeg_bytes
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,0,0,12,核对测试材料,warmup,related,2660,2093,1128,10,1933,6550,3601,18671
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,1,23,制作一份四人晚餐菜单，确定食材,related,related,393,4,1133,10,1933,6550,3599,29665
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,2,22,为驾驶员注意研究整理眼动指标的文献依据,away,away,371,5,1135,10,1933,6550,,30343
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,3,26,制作一份四人晚餐菜单，确定食材,unknown,away,369,4,1133,10,1933,6550,,24621
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,4,20,为驾驶员注意研究整理眼动指标的文献依据,related,related,379,4,1135,10,1933,6550,,36698
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,5,27,为驾驶员注意研究整理眼动指标的文献依据,unknown,away,370,4,1135,10,1933,6550,,25156
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,6,25,为驾驶员注意研究整理眼动指标的文献依据,unknown,away,371,4,1135,10,1933,6550,,26397
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,7,21,为驾驶员注意研究整理眼动指标的文献依据,away,away,366,5,1135,10,1933,6550,,30747
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,8,21,制作一份四人晚餐菜单，确定食材,related,related,86,4,1133,10,1933,6550,,30747
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,9,23,统计上季度差旅报销金额，核对发票,away,away,111,3,1135,10,1933,6550,3599,29665
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,10,24,统计上季度差旅报销金额，核对发票,unknown,away,372,4,1135,10,1933,6550,,25820
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,11,20,制作一份四人晚餐菜单，确定食材,away,away,119,5,1133,10,1933,6550,,36698
+qwen3-vl:2b-instruct-q4_K_M,afc393e3572c,1,12,22,统计上季度差旅报销金额，核对发票,related,related,136,5,1135,10,1933,6550,,30343

@@ -1,0 +1,32 @@
+<Window x:Class="Vigil.Island" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize" ShowActivated="False" ShowInTaskbar="False" Topmost="True" SizeToContent="WidthAndHeight" FontFamily="Microsoft YaHei UI" Foreground="White">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Background" Value="#354C49"/><Setter Property="Foreground" Value="White"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="10,6"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="bg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Background" Value="#457568"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <Border Background="#FA152E2B" CornerRadius="19" Padding="16,10" x:Name="Panel">
+  <StackPanel>
+   <Grid Cursor="Hand" ToolTip="打开 Vigil" x:Name="Head">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Ellipse x:Name="Dot" Fill="#95E7B5" Width="8" Height="8" Margin="0,0,8,0"/>
+    <TextBlock Grid.Column="1" x:Name="State" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12"/>
+    <TextBlock Grid.Column="2" x:Name="Clock" FontFamily="Segoe UI" FontSize="14" FontWeight="SemiBold" Foreground="#D9F6E8" VerticalAlignment="Center"/>
+   </Grid>
+   <StackPanel x:Name="Details" Visibility="Collapsed">
+    <TextBlock x:Name="Goal" FontSize="15" FontWeight="Medium" Margin="0,13,0,6" TextTrimming="CharacterEllipsis"/>
+    <ProgressBar x:Name="Progress" Height="3" Background="#45605C" Foreground="#93D5B0" BorderThickness="0"/>
+    <TextBlock x:Name="Message" Margin="0,9,0,10" TextWrapping="Wrap" Foreground="#DFE9E5" FontSize="12"/>
+    <StackPanel Orientation="Horizontal">
+     <Button x:Name="Pause" Content="暂停" Tag="pause"/>
+     <Button x:Name="Correct" Content="与任务有关" Tag="correct" Margin="6,0,0,0"/>
+     <Button x:Name="Mute" Tag="mute" Content="停止观察" Margin="6,0,0,0"/>
+     <Button Content="结束" Tag="end" Margin="6,0,0,0"/>
+    </StackPanel>
+   </StackPanel>
+  </StackPanel>
+ </Border>
+</Window>
