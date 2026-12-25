@@ -150,11 +150,14 @@ static class LocalVision {
     public static int Hamming(ulong a,ulong b)=>System.Numerics.BitOperations.PopCount(a^b);
 
     public static async Task<string> Reflect(string model,string facts,CancellationToken ct){
+        return await ChatText(model,ReflectSystemPrompt,facts,200,4096,0.25,ct);
+    }
+    public static async Task<string> ChatText(string model,string systemPrompt,string userPrompt,int numPredict,int numCtx,double temperature,CancellationToken ct){
         var data=new {
-            model,stream=false,think=false,keep_alive="45s",options=new {temperature=0.25,num_predict=200,num_ctx=4096},
+            model,stream=false,think=false,keep_alive="45s",options=new {temperature,num_predict=numPredict,num_ctx=numCtx},
             messages=new[]{
-                new {role="system",content=ReflectSystemPrompt},
-                new {role="user",content=facts}
+                new {role="system",content=systemPrompt},
+                new {role="user",content=userPrompt}
             }
         };
         using var response=await http.PostAsJsonAsync("api/chat",data,ct);

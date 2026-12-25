@@ -18,10 +18,29 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 2. 检查当前程序是否在运行（不强杀用户正在进行的专注计时）
-$running = Get-Process VigilDev -ErrorAction SilentlyContinue
-$outDir = if ($running) { Join-Path $root 'release-pending' } else { Join-Path $root 'release' }
-if ($running) {
-    Write-Host '提示：检测到 VigilDev.exe 正在运行，将编译到 release-pending/ 以免打断计时。' -ForegroundColor Yellow
+$running = @(Get-Process VigilDev -ErrorAction SilentlyContinue)
+$runningPaths = @($running | ForEach-Object { try { $_.Path.ToLowerInvariant() } catch { '' } } | Where-Object { $_ -ne '' })
+$rootExePath = (Join-Path $root 'VigilDev.exe').ToLowerInvariant()
+$rootLocked = $runningPaths -contains $rootExePath
+
+$candidates = @(
+    (Join-Path $root 'release'),
+    (Join-Path $root 'release-pending'),
+    (Join-Path $root 'release-next')
+)
+$outDir = $null
+foreach ($cand in $candidates) {
+    $candExe = (Join-Path $cand 'VigilDev.exe').ToLowerInvariant()
+    if (-not ($runningPaths -contains $candExe)) {
+        $outDir = $cand
+        break
+    }
+}
+if (-not $outDir) {
+    $outDir = Join-Path $root ("release-" + (Get-Date -Format 'yyyyMMddHHmmss'))
+}
+if ($running.Count -gt 0) {
+    Write-Host "提示：检测到 VigilDev.exe 正在运行，将安全编译到未占用的目录 $outDir 以免打断计时。" -ForegroundColor Yellow
 }
 
 # 3. 编译单文件发布包
@@ -76,8 +95,8 @@ if (-not $SkipUiVerify) {
         exit 1
     }
     $lines = Get-Content $checksFile | Where-Object { $_.Trim() -ne '' }
-    if ($lines.Count -lt 8) {
-        Write-Error "UI 验证条目不足（预期 >=8，实际 $($lines.Count)）。"
+    if ($lines.Count -lt 10) {
+        Write-Error "UI 验证条目不足（预期 >=10，实际 $($lines.Count)）。"
         exit 1
     }
     foreach ($line in $lines) {
@@ -91,12 +110,16 @@ if (-not $SkipUiVerify) {
     Write-Host '[4/4] 已跳过 UI 验证 (-SkipUiVerify)。' -ForegroundColor Yellow
 }
 
-# 6. 门禁全通过：更新根目录可执行程序
-if (-not $running) {
+# 6. 门禁全通过：安全更新根目录可执行程序
+if (-not $rootLocked) {
     Copy-Item -Force $exe (Join-Path $root 'VigilDev.exe')
     Write-Host ''
-    Write-Host '全部门禁通过，已更新 VigilDev.exe。' -ForegroundColor Green
+    if ($running.Count -gt 0) {
+        Write-Host "全部门禁通过！已生成 $exe 并同步更新根目录 VigilDev.exe（未打断运行中的旧实例）。" -ForegroundColor Green
+    } else {
+        Write-Host '全部门禁通过，已更新 VigilDev.exe。' -ForegroundColor Green
+    }
 } else {
     Write-Host ''
-    Write-Host '全部门禁通过。关闭正在运行的 VigilDev.exe 后，将 release-pending\VigilDev.exe 覆盖到根目录即可。' -ForegroundColor Green
+    Write-Host "全部门禁通过！新版本已输出至 $exe。关闭正在运行的 VigilDev.exe 后，将其覆盖到根目录即可。" -ForegroundColor Green
 }

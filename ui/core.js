@@ -6,7 +6,9 @@ const DEFAULT_PRESETS=[
  {id:'p2',task:'撰写论文 / 报告',plan:45,criteria:'完成当前小节初稿'},
  {id:'p3',task:'整理实验与数据',plan:25,criteria:''}
 ]
-const DEFAULT_PREFS={quietEnd:true,level2Card:true,level2Sound:false,awayPromptMin:5}
+const DEFAULT_PREFS={quietEnd:true,level2Card:true,level2Sound:false,awayPromptMin:5,taskDir:''}
+const TASK_LEVEL_LABELS={goal:'长期目标',milestone:'阶段子任务',action:'具体行动'}
+const TASK_STATUS_LABELS={planning:'规划中','in-progress':'进行中',paused:'搁置',done:'已完成'}
 function day(t){return new Date(t).setHours(0,0,0,0)}
 function shift(t,n){let a=new Date(t);a.setDate(a.getDate()+n);return day(a)}
 function fmt(t,seconds=false){
@@ -15,8 +17,14 @@ function fmt(t,seconds=false){
  return n<60?n+' 秒':(n>=3600?Math.floor(n/3600)+' 小时 ':'')+Math.floor(n/60)%60+' 分'+(n<3600&&n%60?' '+n%60+' 秒':'')
 }
 function hm(t){const a=new Date(t);return pad(a.getHours())+':'+pad(a.getMinutes())}
-function startRow(task,plan,t,criteria=''){
- return {id:String(t),task,plan,criteria:String(criteria||'').trim(),start:t,last:t,paused:false,spans:[],events:[],apps:{},segments:[],note:'',result:'',includeIdle:true,over:false}
+function startRow(task,plan,t,criteria='',meta=null){
+ const m=meta&&typeof meta==='object'?meta:{}
+ return {
+  id:String(t),task,plan,criteria:String(criteria||'').trim(),start:t,last:t,paused:false,
+  spans:[],events:[],apps:{},segments:[],note:'',result:'',includeIdle:true,over:false,
+  taskId:String(m.taskId||''),warmupMin:Math.max(0,Number(m.warmupMin)||0),warmupNotified:false,
+  taskLogged:false,taskLoggedMin:0
+ }
 }
 function advance(r,t,idle,appName=''){
  if(!r||r.paused||t<=r.last)return
@@ -226,9 +234,233 @@ function normalizeData(raw){
    quietEnd:p.quietEnd!==false,
    level2Card:p.level2Card!==false,
    level2Sound:Boolean(p.level2Sound),
-   awayPromptMin:Math.max(1,Math.min(60,Number(p.awayPromptMin)||5))
+   awayPromptMin:Math.max(1,Math.min(60,Number(p.awayPromptMin)||5)),
+   taskDir:typeof p.taskDir==='string'?p.taskDir:''
   }
  }
+}
+function normalizeTaskStatus(raw){
+ const s=String(raw||'').trim().toLowerCase()
+ if(s==='in-progress'||s==='in_progress'||s==='doing'||s==='active')return 'in-progress'
+ if(s==='paused'||s==='hold'||s==='on-hold')return 'paused'
+ if(s==='done'||s==='completed'||s==='finished')return 'done'
+ return 'planning'
+}
+function normalizeTaskLevel(raw){
+ const s=String(raw||'').trim().toLowerCase()
+ if(s==='goal'||s==='milestone'||s==='action')return s
+ return 'action'
+}
+function normalizeTask(raw){
+ const t=raw&&typeof raw==='object'?raw:{}
+ const level=normalizeTaskLevel(t.level)
+ const horizon=['long','mid','short'].includes(t.horizon)?t.horizon:(level==='goal'?'long':level==='milestone'?'mid':'short')
+ return {
+  id:String(t.id||''),
+  fileName:String(t.fileName||''),
+  title:String(t.title||'未命名任务').trim(),
+  level,
+  horizon,
+  parent:String(t.parent||'').replace(/^\[\[|\]\]$/g,'').trim(),
+  parentId:String(t.parentId||'').trim(),
+  status:normalizeTaskStatus(t.status),
+  firstStep:String(t.firstStep||'').trim(),
+  criteria:String(t.criteria||'').trim(),
+  timeEstimate:Math.max(0,Number(t.timeEstimate)||0),
+  timeSpent:Math.max(0,Number(t.timeSpent)||0),
+  scheduled:String(t.scheduled||'').trim(),
+  due:String(t.due||'').trim(),
+  projects:Array.isArray(t.projects)?t.projects.map(x=>String(x||'').trim()).filter(Boolean):[],
+  mentalEffort:Math.max(0,Math.min(5,Number(t.mentalEffort)||0)),
+  recurrence:String(t.recurrence||'').trim(),
+  notes:String(t.notes||''),
+  logs:Array.isArray(t.logs)?t.logs:[],
+  isLegacy:Boolean(t.isLegacy),
+  extraKeys:Array.isArray(t.extraKeys)?t.extraKeys:[]
+ }
+}
+function formatMinutes(min){
+ const n=Math.max(0,Math.round(Number(min)||0))
+ if(!n)return '0 分'
+ if(n<60)return n+' 分'
+ const h=Math.floor(n/60),m=n%60
+ return m?h+' 小时 '+m+' 分':h+' 小时'
+}
+function buildTaskTree(tasks,filterStatus='all'){
+ const list=(Array.isArray(tasks)?tasks:[]).map(normalizeTask)
+ const byId=new Map(),byTitle=new Map()
+ for(const t of list){
+  const node={task:t,children:[],selfSpentMin:t.timeSpent,totalSpentMin:t.timeSpent,totalEstimateMin:t.timeEstimate,leafTotal:0,leafDone:0,matched:true}
+  byId.set(t.id,node)
+  if(t.title&&!byTitle.has(t.title.toLowerCase()))byTitle.set(t.title.toLowerCase(),node)
+ }
+ const roots=[]
+ function isAncestor(anc,cur){
+  let p=anc
+  const seen=new Set()
+  while(p&&!seen.has(p)){
+   if(p===cur)return true
+   seen.add(p)
+   p=p._parent||null
+  }
+  return false
+ }
+ for(const node of byId.values()){
+  const t=node.task
+  let parentNode=t.parentId&&byId.has(t.parentId)?byId.get(t.parentId):null
+  if(!parentNode&&t.parent)parentNode=byTitle.get(t.parent.toLowerCase())||null
+  if(parentNode&&parentNode!==node&&!isAncestor(parentNode,node)){
+   node._parent=parentNode
+   parentNode.children.push(node)
+  }else{
+   roots.push(node)
+  }
+ }
+ const statusRank={'in-progress':0,planning:1,paused:2,done:3}
+ const levelRank={goal:0,milestone:1,action:2}
+ function rollup(node){
+  node.children.sort((a,b)=>{
+   const sr=(statusRank[a.task.status]??9)-(statusRank[b.task.status]??9)
+   if(sr!==0)return sr
+   const lr=(levelRank[a.task.level]??9)-(levelRank[b.task.level]??9)
+   if(lr!==0)return lr
+   if(a.task.scheduled&&b.task.scheduled&&a.task.scheduled!==b.task.scheduled)return a.task.scheduled.localeCompare(b.task.scheduled)
+   return a.task.title.localeCompare(b.task.title,'zh-CN')
+  })
+  let childSpent=0,childEst=0,leafTotal=0,leafDone=0
+  for(const ch of node.children){
+   rollup(ch)
+   childSpent+=ch.totalSpentMin
+   childEst+=ch.totalEstimateMin
+   if(ch.children.length===0){
+    leafTotal+=1
+    if(ch.task.status==='done')leafDone+=1
+   }else{
+    leafTotal+=ch.leafTotal
+    leafDone+=ch.leafDone
+   }
+  }
+  node.totalSpentMin=node.selfSpentMin+childSpent
+  node.totalEstimateMin=node.children.length?Math.max(node.task.timeEstimate,childEst):node.task.timeEstimate
+  node.leafTotal=leafTotal
+  node.leafDone=leafDone
+ }
+ roots.sort((a,b)=>{
+  const sr=(statusRank[a.task.status]??9)-(statusRank[b.task.status]??9)
+  if(sr!==0)return sr
+  const lr=(levelRank[a.task.level]??9)-(levelRank[b.task.level]??9)
+  if(lr!==0)return lr
+  return a.task.title.localeCompare(b.task.title,'zh-CN')
+ })
+ for(const r of roots)rollup(r)
+ if(!filterStatus||filterStatus==='all'){
+  for(const n of byId.values())delete n._parent
+  return roots
+ }
+ function filterNode(node){
+  const kids=node.children.map(filterNode).filter(Boolean)
+  const hit=node.task.status===filterStatus
+  if(!hit&&kids.length===0)return null
+  return {...node,children:kids,matched:hit,_parent:undefined}
+ }
+ return roots.map(filterNode).filter(Boolean)
+}
+function todayIsoString(now=Date.now()){
+ const d=new Date(now)
+ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())
+}
+function pickTodayFirstSteps(tasks,limit=3,todayIso=''){
+ const today=todayIso||todayIsoString()
+ const roots=buildTaskTree(tasks,'all')
+ const candidates=[]
+ function walk(node,ancestors,inProgressChain){
+  const t=node.task
+  if(t.status==='done'||t.status==='paused')return
+  const chainActive=inProgressChain||t.status==='in-progress'
+  const activeKids=node.children.filter(c=>c.task.status!=='done'&&c.task.status!=='paused')
+  if(t.level==='action'||activeKids.length===0){
+   const effort=t.mentalEffort>=1&&t.mentalEffort<=5?t.mentalEffort:3
+   let score=0
+   if(t.status==='in-progress')score+=40
+   else if(chainActive)score+=20
+   score+=(6-effort)*7
+   if(t.firstStep)score+=18
+   if(t.scheduled){
+    if(t.scheduled<=today)score+=16
+    else {
+     const diff=(new Date(t.scheduled+'T00:00:00')-new Date(today+'T00:00:00'))/D
+     if(diff<=3)score+=8
+    }
+   }
+   if(t.timeEstimate>0&&t.timeEstimate<=45)score+=6
+   candidates.push({
+    task:t,
+    inProgress:chainActive,
+    score,
+    effort,
+    breadcrumb:ancestors.map(a=>a.title).join(' › '),
+    suggestedMin:t.timeEstimate>=5&&t.timeEstimate<=180?t.timeEstimate:25,
+    warmupMin:5
+   })
+  }
+  const nextAnc=[...ancestors,t]
+  for(const ch of activeKids)walk(ch,nextAnc,chainActive)
+ }
+ for(const r of roots)walk(r,[],false)
+ const activePool=candidates.filter(c=>c.inProgress)
+ const pool=activePool.length?activePool:candidates.filter(c=>c.task.firstStep||(c.task.scheduled&&c.task.scheduled<=today))
+ pool.sort((a,b)=>{
+  if(b.score!==a.score)return b.score-a.score
+  if(a.effort!==b.effort)return a.effort-b.effort
+  return a.task.title.localeCompare(b.task.title,'zh-CN')
+ })
+ return pool.slice(0,Math.max(1,limit))
+}
+function normalizeDecomposeDraft(items,existingGoals=[]){
+ const goalMap=new Map((existingGoals||[]).map(g=>[g.id,g.title]))
+ const rawList=Array.isArray(items)?items:[]
+ const clean=[]
+ const tempIds=new Set()
+ rawList.forEach((x,i)=>{
+  if(!x||typeof x!=='object')return
+  const title=String(x.title||'').trim().slice(0,80)
+  if(!title)return
+  const tempId=String(x.tempId||('d'+(i+1))).trim()
+  tempIds.add(tempId)
+  const level=normalizeTaskLevel(x.level)
+  const horizon=['long','mid','short'].includes(x.horizon)?x.horizon:(level==='goal'?'long':level==='milestone'?'mid':'short')
+  clean.push({
+   tempId,
+   title,
+   level,
+   horizon,
+   parentTempId:String(x.parentTempId||'').trim(),
+   parentId:String(x.parentId||'').trim(),
+   timeEstimate:Math.max(0,Math.min(10080,Number(x.timeEstimate)||0)),
+   firstStep:String(x.firstStep||'').trim().slice(0,120),
+   criteria:String(x.criteria||'').trim().slice(0,120),
+   mentalEffort:Math.max(1,Math.min(5,Number(x.mentalEffort)||2)),
+   scheduled:String(x.scheduled||'').trim().slice(0,10),
+   due:String(x.due||'').trim().slice(0,10)
+  })
+ })
+ const byTemp=new Map(clean.map(x=>[x.tempId,x]))
+ return clean.map(item=>{
+  let pTemp=item.parentTempId&&item.parentTempId!==item.tempId&&byTemp.has(item.parentTempId)?item.parentTempId:''
+  let pId=!pTemp&&item.parentId&&goalMap.has(item.parentId)?item.parentId:''
+  let depth=0
+  let cur=pTemp?byTemp.get(pTemp):null
+  let rootAnc=item
+  const seen=new Set([item.tempId])
+  while(cur&&!seen.has(cur.tempId)&&depth<2){
+   depth++;seen.add(cur.tempId);rootAnc=cur
+   cur=cur.parentTempId&&byTemp.has(cur.parentTempId)?byTemp.get(cur.parentTempId):null
+  }
+  if(pTemp&&rootAnc.parentId&&goalMap.has(rootAnc.parentId))depth=Math.min(2,depth+1)
+  else if(!pTemp&&pId)depth=Math.min(2,item.level==='action'?2:1)
+  const parentLabel=pTemp?byTemp.get(pTemp).title:(pId?goalMap.get(pId)+'（已有）':'')
+  return {...item,parentTempId:pTemp,parentId:pId,depth,parentLabel}
+ })
 }
 function shortModelName(name){
  if(!name)return ''
@@ -267,5 +499,7 @@ function engineBadge(data,localModels,keys,presets){
 if(typeof module!=='undefined')module.exports={
  startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,recordActivity,appBreakdown,
  splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName,
+ normalizeTaskStatus,normalizeTaskLevel,normalizeTask,formatMinutes,buildTaskTree,todayIsoString,pickTodayFirstSteps,normalizeDecomposeDraft,
+ TASK_LEVEL_LABELS,TASK_STATUS_LABELS,
  DEFAULT_CLOUD,DEFAULT_PRESETS,DEFAULT_PREFS
 }

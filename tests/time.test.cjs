@@ -1,7 +1,8 @@
 const test=require('node:test'), assert=require('node:assert/strict')
 const {
  startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,recordActivity,appBreakdown,
- splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName
+ splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName,
+ buildTaskTree,pickTodayFirstSteps,normalizeDecomposeDraft,formatMinutes,normalizeTaskStatus
 }=require('../ui/core.js')
 const t=+new Date(2026,11,25,23,55),m=60000
 test('暂停时间排除，重复时刻和回拨不重复累计',()=>{
@@ -130,4 +131,68 @@ test('每日复盘诊断：识别超时发散、过短任务与偏离高发时�
  assert.equal(d.over.length,1);assert.equal(d.over[0].task,'写引言')
  assert.equal(d.under.length,1);assert.equal(d.under[0].task,'查资料')
  assert.equal(d.buckets[1].alerts,1)
+})
+test('3层任务树构建与双轨进度向上汇总，且不自动改变父节点状态',()=>{
+ const list=[
+  {id:'g1',title:'申博',level:'goal',status:'in-progress',timeEstimate:600,timeSpent:15},
+  {id:'m1',title:'撰写 Paper3',level:'milestone',parentId:'g1',status:'in-progress',timeEstimate:200,timeSpent:20},
+  {id:'a1',title:'文献清单',level:'action',parentId:'m1',status:'done',timeEstimate:45,timeSpent:45},
+  {id:'a2',title:'精读眼动文献',level:'action',parentId:'m1',status:'in-progress',timeEstimate:90,timeSpent:35},
+  {id:'a3',title:'梳理引言大纲',level:'action',parent:'撰写 Paper3',status:'open',timeEstimate:30,timeSpent:0}
+ ]
+ const roots=buildTaskTree(list,'all')
+ assert.equal(roots.length,1)
+ const g=roots[0],mNode=g.children[0]
+ assert.equal(g.totalSpentMin,115)
+ assert.equal(mNode.totalSpentMin,100)
+ assert.equal(g.leafDone,1);assert.equal(g.leafTotal,3)
+ assert.equal(mNode.leafDone,1);assert.equal(mNode.leafTotal,3)
+ assert.equal(g.task.status,'in-progress')
+ assert.equal(normalizeTaskStatus('open'),'planning')
+ assert.equal(formatMinutes(115),'1 小时 55 分')
+ const doneOnly=buildTaskTree(list,'done')
+ assert.equal(doneOnly.length,1)
+ assert.equal(doneOnly[0].children[0].children.length,1)
+ assert.equal(doneOnly[0].children[0].children[0].task.id,'a1')
+})
+test('今日第一步最多挑3条进行中低负荷微行动，排除已完成和搁置分支',()=>{
+ const list=[
+  {id:'g1',title:'申博',level:'goal',status:'in-progress'},
+  {id:'g2',title:'搁置项目',level:'goal',status:'paused'},
+  {id:'a_paused_child',title:'搁置下的行动',level:'action',parentId:'g2',status:'in-progress',mentalEffort:1,firstStep:'动一下'},
+  {id:'a_done',title:'已完成项',level:'action',parentId:'g1',status:'done',mentalEffort:1,firstStep:'已完成'},
+  {id:'a_heavy',title:'高负荷难题',level:'action',parentId:'g1',status:'in-progress',mentalEffort:5,timeEstimate:90},
+  {id:'a_light1',title:'轻起步一',level:'action',parentId:'g1',status:'in-progress',mentalEffort:1,firstStep:'先读两段',scheduled:'2026-12-25',timeEstimate:20},
+  {id:'a_light2',title:'轻起步二',level:'action',parentId:'g1',status:'in-progress',mentalEffort:2,firstStep:'列3个词',scheduled:'2026-12-26',timeEstimate:30},
+  {id:'a_light3',title:'轻起步三',level:'action',parentId:'g1',status:'planning',mentalEffort:2,firstStep:'建文件夹',timeEstimate:15}
+ ]
+ const picks=pickTodayFirstSteps(list,3,'2026-12-25')
+ assert.equal(picks.length,3)
+ assert.equal(picks[0].task.id,'a_light1')
+ assert.equal(picks[0].breadcrumb,'申博')
+ assert.equal(picks[0].warmupMin,5)
+ assert.equal(picks.some(p=>p.task.id==='a_paused_child'||p.task.id==='a_done'),false)
+})
+test('AI拆解草稿规范化：计算缩进深度、过滤空标题与修正无效引用',()=>{
+ const goals=[{id:'g_exist',title:'申博'}]
+ const raw=[
+  {tempId:'',title:'   ',level:'action'},
+  {tempId:'m1',title:'推进Paper3',level:'milestone',parentId:'g_exist',timeEstimate:300,mentalEffort:9},
+  {tempId:'a1',title:'筛5篇文献',level:'action',parentTempId:'m1',timeEstimate:30,firstStep:'打开Zotero',mentalEffort:2},
+  {tempId:'a2',title:'孤儿节点',level:'weird',parentTempId:'missing_id',parentId:'missing_goal',timeEstimate:-10}
+ ]
+ const out=normalizeDecomposeDraft(raw,goals)
+ assert.equal(out.length,3)
+ assert.equal(out[0].parentId,'g_exist');assert.equal(out[0].mentalEffort,5);assert.equal(out[0].depth,1)
+ assert.equal(out[1].parentTempId,'m1');assert.equal(out[1].depth,2)
+ assert.equal(out[2].level,'action');assert.equal(out[2].parentTempId,'');assert.equal(out[2].parentId,'');assert.equal(out[2].timeEstimate,0)
+})
+test('专注记录绑定 taskId 与 5 分钟热身字段向后兼容',()=>{
+ const r=startRow('精读文献',5*m,t,'读摘要',{taskId:'t_123',warmupMin:5})
+ assert.equal(r.taskId,'t_123')
+ assert.equal(r.warmupMin,5)
+ assert.equal(r.taskLogged,false)
+ const old=startRow('普通任务',25*m,t)
+ assert.equal(old.taskId,'')
+ assert.equal(old.warmupMin,0)
 })
