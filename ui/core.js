@@ -176,6 +176,7 @@ function insight(r){
 }
 function diagnoseDay(entries,from,to){
  const over=[],under=[]
+ let plannedCount=0
  const buckets=[
   {key:'night',label:'深夜 00–06',alerts:0,awayMs:0},
   {key:'morning',label:'上午 06–12',alerts:0,awayMs:0},
@@ -183,8 +184,10 @@ function diagnoseDay(entries,from,to){
   {key:'evening',label:'晚间 18–24',alerts:0,awayMs:0}
  ]
  const idxOf=t=>Math.min(3,Math.floor(new Date(t).getHours()/6))
- for(const r of entries){
-  if(r.end&&r.plan){
+ for(const r of (Array.isArray(entries)?entries:[])){
+  if(!r||typeof r!=='object')continue
+  if(r.end&&r.plan>0){
+   plannedCount++
    const s=stats(r).spent,diff=s-r.plan
    if(diff>r.plan*.2)over.push({task:r.task,plan:r.plan,spent:s,diff,criteria:r.criteria||''})
    else if(diff< -r.plan*.2)under.push({task:r.task,plan:r.plan,spent:s,diff:-diff,criteria:r.criteria||''})
@@ -198,7 +201,120 @@ function diagnoseDay(entries,from,to){
    if(e>s)buckets[idxOf(s)].awayMs+=(e-s)
   }
  }
- return {over,under,buckets}
+ const estimateStatus=plannedCount===0?'no_plan':(over.length===0&&under.length===0?'all_ok':'has_diff')
+ return {over,under,buckets,plannedCount,estimateStatus}
+}
+function mergeSemanticSegments(segments){
+ if(!Array.isArray(segments)||segments.length===0)return []
+ const out=[]
+ for(const seg of segments){
+  if(!seg||typeof seg!=='object')continue
+  const activity=String(seg.activity||'').trim()
+  if(!activity)continue
+  const level=seg.level||''
+  const count=Math.max(1,Number(seg.hits||seg.count)||1)
+  const start=seg.start
+  const end=seg.end!==undefined?seg.end:seg.start
+  const prev=out.at(-1)
+  if(prev&&prev.activity===activity&&prev.level===level){
+   if(typeof start==='number'&&typeof prev.start==='number')prev.start=Math.min(prev.start,start)
+   if(typeof end==='number'&&typeof prev.end==='number')prev.end=Math.max(prev.end,end)
+   else prev.end=end
+   prev.count+=count
+  }else{
+   out.push({start,end,level,activity,count})
+  }
+ }
+ return out
+}
+function activeTimeWindow(entries,from){
+ const fallback={startHour:8,endHour:24,marks:['08','12','16','20','24']}
+ if(typeof from!=='number'||!Number.isFinite(from))return fallback
+ const to=shift(from,1)
+ let earliestHour=Infinity,latestHour=-Infinity
+ for(const r of (Array.isArray(entries)?entries:[])){
+  if(!r||!Array.isArray(r.spans))continue
+  for(const [a,b,k] of r.spans){
+   if(k==='break')continue
+   const s=Math.max(a,from),e=Math.min(b,to)
+   if(e<=s)continue
+   const sh=Math.max(0,Math.min(23,Math.floor((s-from)/3600000)))
+   const eh=Math.max(1,Math.min(24,Math.ceil((e-from)/3600000)))
+   if(sh<earliestHour)earliestHour=sh
+   if(eh>latestHour)latestHour=eh
+  }
+ }
+ if(!(earliestHour<8))return fallback
+ const startHour=Math.max(0,Math.floor((earliestHour-1)/2)*2)
+ let endHour=Math.min(24,Math.max(startHour+8,Math.ceil((latestHour+1)/2)*2))
+ if(latestHour>16)endHour=24
+ const total=endHour-startHour
+ let marks=[]
+ let step=0
+ for(const cand of [4,3,2,6]){
+  if(total%cand===0&&total/cand>=4&&total/cand<=6){step=cand;break}
+ }
+ if(step){
+  for(let h=startHour;h<=endHour;h+=step)marks.push(pad(h))
+ }else{
+  const segs=5
+  for(let i=0;i<=segs;i++)marks.push(pad(Math.round(startHour+i*total/segs)))
+ }
+ return {startHour,endHour,marks}
+}
+function extendSessionPlan(row,addMs,now=Date.now()){
+ if(!row||typeof row!=='object')return 0
+ const add=Math.max(0,Number(addMs)||0)
+ const currentSpent=stats(row,0,now).spent
+ row.plan=Math.max(row.plan||0,currentSpent)+add
+ if(row.warmupMode&&add>=15*60000)row.warmupMode=false
+ return row.plan
+}
+function formatDurationHuman(min){
+ const raw=Number(min)
+ if(!Number.isFinite(raw)||raw<=0)return '0 分'
+ const n=Math.round(raw)
+ if(n<=0)return '0 分'
+ if(n<120)return n+' 分'
+ const h=Math.floor(n/60),m=n%60
+ return m?h+' 小时 '+m+' 分':h+' 小时'
+}
+function parseIsoDateParts(iso){
+ const m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(iso||'').trim().slice(0,10))
+ if(!m)return null
+ const y=Number(m[1]),mo=Number(m[2]),d=Number(m[3])
+ const dt=new Date(Date.UTC(y,mo-1,d))
+ if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)return null
+ return {y,mo,d,utc:dt.getTime()}
+}
+function formatRelativeDate(isoDate,todayIso=''){
+ const target=parseIsoDateParts(isoDate)
+ if(!target)return String(isoDate||'').trim()
+ const today=parseIsoDateParts(todayIso||todayIsoString())
+ if(!today)return target.y+'/'+target.mo+'/'+target.d
+ const diff=Math.round((target.utc-today.utc)/D)
+ if(diff===0)return '今天'
+ if(diff===1)return '明天'
+ if(diff===-1)return '昨天'
+ if(target.y===today.y)return target.mo+'/'+target.d
+ return target.y+'/'+target.mo+'/'+target.d
+}
+function formatDueTag(isoDate,todayIso=''){
+ const target=parseIsoDateParts(isoDate)
+ if(!target)return null
+ const today=parseIsoDateParts(todayIso||todayIsoString())
+ if(!today)return null
+ const diff=Math.round((target.utc-today.utc)/D)
+ if(diff<0)return {text:'超期 '+Math.abs(diff)+' 天',overdue:true}
+ if(diff===0)return {text:'今天截止',overdue:false}
+ return {text:'截止 '+formatRelativeDate(isoDate,todayIso),overdue:false}
+}
+function formatOvertimeLabel(spentMs,planMs){
+ const spent=Number(spentMs)||0,plan=Number(planMs)||0
+ if(!plan||plan<=0||spent<plan)return '已投入'
+ const overMs=spent-plan
+ if(Math.floor(overMs/1000)<=0)return '已达预计时间'
+ return '已超出 '+fmt(overMs)
 }
 function normalizeData(raw){
  const d=raw&&typeof raw==='object'?raw:{}
@@ -500,6 +616,7 @@ if(typeof module!=='undefined')module.exports={
  startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,recordActivity,appBreakdown,
  splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName,
  normalizeTaskStatus,normalizeTaskLevel,normalizeTask,formatMinutes,buildTaskTree,todayIsoString,pickTodayFirstSteps,normalizeDecomposeDraft,
+ mergeSemanticSegments,activeTimeWindow,extendSessionPlan,formatDurationHuman,formatRelativeDate,formatDueTag,formatOvertimeLabel,
  TASK_LEVEL_LABELS,TASK_STATUS_LABELS,
  DEFAULT_CLOUD,DEFAULT_PRESETS,DEFAULT_PREFS
 }

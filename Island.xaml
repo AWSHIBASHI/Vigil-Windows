@@ -1,32 +1,127 @@
 <Window x:Class="Vigil.Island" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize" ShowActivated="False" ShowInTaskbar="False" Topmost="True" SizeToContent="WidthAndHeight" FontFamily="Microsoft YaHei UI" Foreground="White">
  <Window.Resources>
   <Style TargetType="Button">
-   <Setter Property="Cursor" Value="Hand"/><Setter Property="Background" Value="#354C49"/><Setter Property="Foreground" Value="White"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="10,6"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="bg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Background" Value="#457568"/></Trigger></ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Background" Value="#354C49"/>
+   <Setter Property="Foreground" Value="#F2FAF6"/>
+   <Setter Property="BorderBrush" Value="Transparent"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="Height" Value="26"/>
+   <Setter Property="Padding" Value="10,0"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="bg" Property="Background" Value="#456E63"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="ExtendBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#265E4D"/>
+   <Setter Property="Foreground" Value="#EBFBF3"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="bg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="bg" Property="Background" Value="#327863"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="EndOutlineBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Foreground" Value="#D6E8E2"/>
+   <Setter Property="BorderBrush" Value="#4E7268"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="bg" Property="Background" Value="#2A4741"/>
+        <Setter TargetName="bg" Property="BorderBrush" Value="#638E82"/>
+        <Setter Property="Foreground" Value="#FFFFFF"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="IconBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Foreground" Value="#B4CFC6"/>
+   <Setter Property="Width" Value="28"/>
+   <Setter Property="Height" Value="26"/>
+   <Setter Property="Padding" Value="0"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="bg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="bg" Property="Background" Value="#2E4D46"/>
+        <Setter Property="Foreground" Value="#F2FAF6"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
   </Style>
  </Window.Resources>
- <Border Background="#FA152E2B" CornerRadius="19" Padding="16,10" x:Name="Panel">
+ <Border Background="#FA142C28" BorderBrush="#2E544C" BorderThickness="1" CornerRadius="18" Padding="16,10" x:Name="Panel">
   <StackPanel>
-   <Grid Cursor="Hand" ToolTip="打开 Vigil" x:Name="Head">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <Ellipse x:Name="Dot" Fill="#95E7B5" Width="8" Height="8" Margin="0,0,8,0"/>
-    <TextBlock Grid.Column="1" x:Name="State" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12"/>
-    <TextBlock Grid.Column="2" x:Name="Clock" FontFamily="Segoe UI" FontSize="14" FontWeight="SemiBold" Foreground="#D9F6E8" VerticalAlignment="Center"/>
+   <Grid Cursor="Hand" ToolTip="打开主窗口" x:Name="Head">
+    <Grid.ColumnDefinitions>
+     <ColumnDefinition Width="Auto"/>
+     <ColumnDefinition/>
+     <ColumnDefinition Width="Auto"/>
+    </Grid.ColumnDefinitions>
+    <Ellipse x:Name="Dot" Fill="#8CE5B0" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="1" x:Name="State" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="#DCECE6" Margin="0,0,10,0"/>
+    <TextBlock Grid.Column="2" x:Name="Clock" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" FontWeight="SemiBold" Foreground="#D9F6E8" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
    </Grid>
    <StackPanel x:Name="Details" Visibility="Collapsed">
-    <TextBlock x:Name="Goal" FontSize="15" FontWeight="Medium" Margin="0,13,0,6" TextTrimming="CharacterEllipsis"/>
-    <ProgressBar x:Name="Progress" Height="3" Background="#45605C" Foreground="#93D5B0" BorderThickness="0"/>
-    <TextBlock x:Name="Message" Margin="0,9,0,10" TextWrapping="Wrap" Foreground="#DFE9E5" FontSize="12"/>
-    <StackPanel Orientation="Horizontal">
-     <Button x:Name="Pause" Content="暂停" Tag="pause"/>
-     <Button x:Name="Correct" Content="与任务有关" Tag="correct" Margin="6,0,0,0"/>
-     <Button x:Name="Divert" Content="忙别的事" Tag="divert" Margin="6,0,0,0" Visibility="Collapsed"/>
-     <Button x:Name="Mute" Tag="mute" Content="停止观察" Margin="6,0,0,0"/>
-     <Button Content="结束" Tag="end" Margin="6,0,0,0"/>
-    </StackPanel>
+    <TextBlock x:Name="Goal" FontSize="15" FontWeight="Medium" Margin="0,10,0,0" TextTrimming="CharacterEllipsis" Foreground="#F6FBF8"/>
+    <ProgressBar x:Name="Progress" Height="3" Margin="0,10,0,10" Background="#324E4A" Foreground="#8CE5B0" BorderThickness="0"/>
+    <TextBlock x:Name="Message" Margin="0,0,0,10" TextWrapping="Wrap" Foreground="#DFE9E5" FontSize="12" Visibility="Collapsed"/>
+    <Grid x:Name="Footer">
+     <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*"/>
+      <ColumnDefinition Width="Auto"/>
+     </Grid.ColumnDefinitions>
+     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+      <Button x:Name="Pause" Content="暂停" Tag="pause"/>
+      <Button x:Name="Extend" Content="+10 分" Tag="extend10" Style="{StaticResource ExtendBtn}" Margin="6,0,0,0" Visibility="Collapsed"/>
+      <Button x:Name="Correct" Content="与任务有关" Tag="correct" Margin="6,0,0,0" Visibility="Collapsed"/>
+      <Button x:Name="Divert" Content="忙别的事" Tag="divert" Margin="6,0,0,0" Visibility="Collapsed"/>
+      <Button x:Name="Mute" Content="停止观察" Tag="mute" Margin="6,0,0,0" Visibility="Collapsed"/>
+     </StackPanel>
+     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+      <Button x:Name="EndBtn" Content="结束" Tag="end" Style="{StaticResource EndOutlineBtn}"/>
+      <Button x:Name="OpenMainBtn" Tag="open" ToolTip="打开主窗口" Style="{StaticResource IconBtn}" Margin="6,0,0,0">
+       <Path Data="M 2.5,9.5 L 9.5,2.5 M 4.5,2.5 L 9.5,2.5 L 9.5,7.5" Width="12" Height="12" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" SnapsToDevicePixels="False"/>
+      </Button>
+     </StackPanel>
+    </Grid>
    </StackPanel>
   </StackPanel>
  </Border>

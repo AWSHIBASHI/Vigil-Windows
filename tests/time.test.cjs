@@ -2,7 +2,8 @@ const test=require('node:test'), assert=require('node:assert/strict')
 const {
  startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,recordActivity,appBreakdown,
  splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName,
- buildTaskTree,pickTodayFirstSteps,normalizeDecomposeDraft,formatMinutes,normalizeTaskStatus
+ buildTaskTree,pickTodayFirstSteps,normalizeDecomposeDraft,formatMinutes,normalizeTaskStatus,
+ mergeSemanticSegments,activeTimeWindow,extendSessionPlan,formatDurationHuman,formatRelativeDate,formatDueTag,formatOvertimeLabel
 }=require('../ui/core.js')
 const t=+new Date(2026,11,25,23,55),m=60000
 test('暂停时间排除，重复时刻和回拨不重复累计',()=>{
@@ -195,4 +196,138 @@ test('专注记录绑定 taskId 与 5 分钟热身字段向后兼容',()=>{
  const old=startRow('普通任务',25*m,t)
  assert.equal(old.taskId,'')
  assert.equal(old.warmupMin,0)
+})
+test('diagnoseDay 精确分流 no_plan / all_ok / has_diff 并统计 plannedCount',()=>{
+ const base=+new Date(2026,11,25,10,0), from=day(base), to=shift(base,1)
+ const empty=diagnoseDay([],from,to)
+ assert.equal(empty.plannedCount,0);assert.equal(empty.estimateStatus,'no_plan')
+ const free=startRow('自由阅读',0,base);advance(free,base+20*m,false);free.end=base+20*m
+ const livePlanned=startRow('进行中任务',25*m,base+30*m);advance(livePlanned,base+40*m,false)
+ const noPlan=diagnoseDay([free,livePlanned],from,to)
+ assert.equal(noPlan.plannedCount,0);assert.equal(noPlan.estimateStatus,'no_plan')
+ const ok1=startRow('精读',25*m,base);advance(ok1,base+25*m,false);ok1.end=base+25*m
+ const ok2=startRow('边界达标',25*m,base+30*m);advance(ok2,base+60*m,false);ok2.end=base+60*m
+ const allOk=diagnoseDay([ok1,ok2,free],from,to)
+ assert.equal(allOk.plannedCount,2);assert.equal(allOk.over.length,0);assert.equal(allOk.under.length,0)
+ assert.equal(allOk.estimateStatus,'all_ok')
+ const overRow=startRow('超时任务',20*m,base+70*m);advance(overRow,base+100*m,false);overRow.end=base+100*m
+ const hasDiff=diagnoseDay([ok1,overRow],from,to)
+ assert.equal(hasDiff.plannedCount,2);assert.equal(hasDiff.over.length,1)
+ assert.equal(hasDiff.estimateStatus,'has_diff')
+})
+test('mergeSemanticSegments 合并相邻同短语同级别、过滤空项且不修改原数组',()=>{
+ assert.deepEqual(mergeSemanticSegments(null),[])
+ assert.deepEqual(mergeSemanticSegments([]),[])
+ const raw=[
+  {start:1000,end:2000,level:'related',activity:'  '},
+  {start:2000,end:3000,level:'related',activity:' 阅读眼动文献 PDF '},
+  {start:3000,end:4000,level:'related',activity:''},
+  {start:4000,end:5000,level:'related',activity:'阅读眼动文献 PDF'},
+  {start:5000,end:6000,level:'away',activity:'阅读眼动文献 PDF'},
+  {start:6000,end:7000,level:'related',activity:'阅读眼动文献 PDF',hits:2}
+ ]
+ const snapshot=JSON.stringify(raw)
+ const merged=mergeSemanticSegments(raw)
+ assert.equal(JSON.stringify(raw),snapshot)
+ assert.equal(merged.length,3)
+ assert.deepEqual(merged[0],{start:2000,end:5000,level:'related',activity:'阅读眼动文献 PDF',count:2})
+ assert.deepEqual(merged[1],{start:5000,end:6000,level:'away',activity:'阅读眼动文献 PDF',count:1})
+ assert.deepEqual(merged[2],{start:6000,end:7000,level:'related',activity:'阅读眼动文献 PDF',count:2})
+})
+test('activeTimeWindow 默认 08-24 保底，早起自动偶数收紧窗口并在全天活动时扩至 24',()=>{
+ const d0=+new Date(2026,11,25,0,0)
+ assert.deepEqual(activeTimeWindow([],d0),{startHour:8,endHour:24,marks:['08','12','16','20','24']})
+ const rBreakOnly=startRow('休息',0,d0+30*m);rBreakOnly.spans=[[d0+30*m,d0+50*m,'break']]
+ assert.deepEqual(activeTimeWindow([rBreakOnly],d0),{startHour:8,endHour:24,marks:['08','12','16','20','24']})
+ const rLate=startRow('上午工作',25*m,d0+8*3600000);advance(rLate,d0+8*3600000+25*m,false)
+ assert.deepEqual(activeTimeWindow([rLate],d0),{startHour:8,endHour:24,marks:['08','12','16','20','24']})
+ const rEvening=startRow('傍晚收尾',30*m,d0+17*3600000);advance(rEvening,d0+17*3600000+30*m,false)
+ const rAfternoon=startRow('下午阅读',90*m,d0+13*3600000);advance(rAfternoon,d0+14*3600000+30*m,false)
+ const r730=startRow('早读',25*m,d0+7*3600000+30*m);advance(r730,d0+8*3600000,false)
+ assert.deepEqual(activeTimeWindow([r730],d0),{startHour:6,endHour:14,marks:['06','08','10','12','14']})
+ const w6Full=activeTimeWindow([r730,rEvening],d0)
+ assert.equal(w6Full.startHour,6);assert.equal(w6Full.endHour,24)
+ assert.ok(w6Full.marks.length>=5&&w6Full.marks.length<=7)
+ assert.equal(w6Full.marks[0],'06');assert.equal(w6Full.marks.at(-1),'24')
+ const r530=startRow('晨间写作',90*m,d0+5*3600000+30*m);advance(r530,d0+7*3600000,false)
+ assert.deepEqual(activeTimeWindow([r530],d0),{startHour:4,endHour:12,marks:['04','06','08','10','12']})
+ const r630=startRow('晨跑复盘',20*m,d0+6*3600000+30*m);advance(r630,d0+6*3600000+50*m,false)
+ const w4=activeTimeWindow([r630],d0)
+ assert.deepEqual(w4,{startHour:4,endHour:12,marks:['04','06','08','10','12']})
+ const w4Full=activeTimeWindow([r630,rEvening],d0)
+ assert.equal(w4Full.startHour,4);assert.equal(w4Full.endHour,24)
+ assert.equal(w4Full.marks[0],'04');assert.equal(w4Full.marks.at(-1),'24')
+ assert.ok(w4Full.marks.length>=5&&w4Full.marks.length<=7)
+ const r315=startRow('凌晨写作',20*m,d0+3*3600000+15*m);advance(r315,d0+3*3600000+35*m,false)
+ assert.deepEqual(activeTimeWindow([r315],d0),{startHour:2,endHour:10,marks:['02','04','06','08','10']})
+ const w2Full=activeTimeWindow([r315,rEvening],d0)
+ assert.equal(w2Full.startHour,2);assert.equal(w2Full.endHour,24)
+ assert.equal(w2Full.marks[0],'02');assert.equal(w2Full.marks.at(-1),'24')
+ assert.ok(w2Full.marks.length>=5&&w2Full.marks.length<=7)
+ const r030=startRow('跨夜收尾',20*m,d0+30*m);advance(r030,d0+50*m,false)
+ assert.deepEqual(activeTimeWindow([r030],d0),{startHour:0,endHour:8,marks:['00','02','04','06','08']})
+ assert.deepEqual(activeTimeWindow([r030,rAfternoon],d0),{startHour:0,endHour:16,marks:['00','04','08','12','16']})
+ const w0Full=activeTimeWindow([r030,rEvening],d0)
+ assert.equal(w0Full.startHour,0);assert.equal(w0Full.endHour,24)
+ assert.equal(w0Full.marks[0],'00');assert.equal(w0Full.marks.at(-1),'24')
+ assert.ok(w0Full.marks.length>=5&&w0Full.marks.length<=7)
+})
+test('activeTimeWindow 仅有凌晨 00:00-00:09 跨日切片时聚焦 00-08 而非退化到 00-24',()=>{
+ const d0=+new Date(2026,11,25,0,0)
+ const prevDay=shift(d0,-1)
+ const rCross=startRow('跨午夜整理',30*m,d0-20*m)
+ advance(rCross,d0+9*m,false)
+ assert.deepEqual(activeTimeWindow([rCross],d0),{startHour:0,endHour:8,marks:['00','02','04','06','08']})
+ assert.deepEqual(activeTimeWindow([rCross],prevDay),{startHour:8,endHour:24,marks:['08','12','16','20','24']})
+})
+test('extendSessionPlan 支持未超时/已超时顺延及热身转正关闭 warmupMode',()=>{
+ const base=+new Date(2026,11,25,14,0)
+ const r1=startRow('写正文',25*m,base);advance(r1,base+20*m,false)
+ const p1=extendSessionPlan(r1,10*m,base+20*m)
+ assert.equal(p1,35*m);assert.equal(r1.plan,35*m)
+ const r2=startRow('超时继续',20*m,base);advance(r2,base+28*m,false)
+ const p2=extendSessionPlan(r2,10*m,base+28*m)
+ assert.equal(p2,38*m);assert.equal(r2.plan,38*m)
+ const rWarm=startRow('热身启动',5*m,base);rWarm.warmupMode=true;advance(rWarm,base+5*m,false)
+ extendSessionPlan(rWarm,10*m,base+5*m)
+ assert.equal(rWarm.plan,15*m);assert.equal(rWarm.warmupMode,true)
+ const pFull=extendSessionPlan(rWarm,20*m,base+5*m)
+ assert.equal(pFull,35*m);assert.equal(rWarm.warmupMode,false)
+})
+test('formatDurationHuman 友好时长格式：0/小于120分/整小时/非整小时',()=>{
+ assert.equal(formatDurationHuman(-10),'0 分')
+ assert.equal(formatDurationHuman(0),'0 分')
+ assert.equal(formatDurationHuman(NaN),'0 分')
+ assert.equal(formatDurationHuman(25),'25 分')
+ assert.equal(formatDurationHuman(60),'60 分')
+ assert.equal(formatDurationHuman(119),'119 分')
+ assert.equal(formatDurationHuman(120),'2 小时')
+ assert.equal(formatDurationHuman(135),'2 小时 15 分')
+ assert.equal(formatDurationHuman(600),'10 小时')
+})
+test('formatRelativeDate 与 formatDueTag 覆盖今天/明天/昨天/同年/跨年与超期标签',()=>{
+ const today='2026-12-25'
+ assert.equal(formatRelativeDate('2026-12-25',today),'今天')
+ assert.equal(formatRelativeDate('2026-12-26',today),'明天')
+ assert.equal(formatRelativeDate('2026-12-24',today),'昨天')
+ assert.equal(formatRelativeDate('2026-12-28',today),'12/28')
+ assert.equal(formatRelativeDate('2027-02-23',today),'2027/2/23')
+ assert.equal(formatRelativeDate('2027-01-01','2026-12-31'),'明天')
+ assert.equal(formatRelativeDate('2026-12-31','2027-01-01'),'昨天')
+ assert.equal(formatRelativeDate('2027-01-02','2026-12-31'),'2027/1/2')
+ assert.deepEqual(formatDueTag('2026-12-23',today),{text:'超期 2 天',overdue:true})
+ assert.deepEqual(formatDueTag('2026-12-24',today),{text:'超期 1 天',overdue:true})
+ assert.deepEqual(formatDueTag('2026-12-25',today),{text:'今天截止',overdue:false})
+ assert.deepEqual(formatDueTag('2026-12-26',today),{text:'截止 明天',overdue:false})
+ assert.deepEqual(formatDueTag('2026-12-28',today),{text:'截止 12/28',overdue:false})
+ assert.deepEqual(formatDueTag('2027-02-23',today),{text:'截止 2027/2/23',overdue:false})
+ assert.equal(formatDueTag('',today),null)
+})
+test('formatOvertimeLabel 严格处理 0 秒边界避免已超出 0 秒 Bug',()=>{
+ assert.equal(formatOvertimeLabel(10*m,0),'已投入')
+ assert.equal(formatOvertimeLabel(10*m,25*m),'已投入')
+ assert.equal(formatOvertimeLabel(25*m,25*m),'已达预计时间')
+ assert.equal(formatOvertimeLabel(25*m+999,25*m),'已达预计时间')
+ assert.equal(formatOvertimeLabel(25*m+1000,25*m),'已超出 1 秒')
+ assert.equal(formatOvertimeLabel(25*m+65000,25*m),'已超出 1 分 5 秒')
 })
