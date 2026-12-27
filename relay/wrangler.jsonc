@@ -1,0 +1,29 @@
+{
+  // Vigil v0.5 1v1 伴侣结伴共学极简中继配置（Cloudflare Workers + KV）
+  "name": "vigil-partner-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+
+  // 启用 Workers 日志与链路追踪（低采样率，便于排查异常且不占额度）
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+
+  // KV 存储绑定：请先运行 `npx wrangler kv namespace create VIGIL_RELAY`
+  // 并将终端返回的 id 替换下方占位符
+  "kv_namespaces": [
+    {
+      "binding": "VIGIL_RELAY",
+      "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+    }
+  ]
+}

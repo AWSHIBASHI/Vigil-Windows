@@ -25,7 +25,14 @@ const paths={
  edit:'M4 16 16 4 20 8 8 20 3 21Z M14 6 18 10',
  folder:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
  plus:'M12 5V19M5 12H19',
- trash:'M4 7H20M9 7V4H15V7M6 7L7 20H17L18 7'
+ trash:'M4 7H20M9 7V4H15V7M6 7L7 20H17L18 7',
+ partner:'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM8 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 20c0-3 2.5-5 5-5s5 2 5 5M14 20c0-2.2 1.8-4 4-4s3 1.2 3 3',
+ help:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.2-2.3 3.7M12 17h.01',
+ lock:'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z',
+ book:'M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22ZM20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5A2.5 2.5 0 0 1 20 22Z',
+ copy:'M9 9h10v11H9ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+ coffee:'M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5ZM17 9h2a2 2 0 0 1 0 4h-2',
+ send:'M4 12 20 4 14 20 11 13Z'
 }
 const I=k=>'<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="'+(paths[k]||paths.star)+'" '+(k==='play'?'fill="currentColor"':'')+'/></svg>'
 
@@ -123,6 +130,48 @@ function safeDiagnoseDay(entries,from,to){
  return {...d,plannedCount,estimateStatus}
 }
 
+/* ===== core.js v0.5 新契约安全封装（存在即用，缺省兜底） ===== */
+function ensureV05Data(out){
+
+ if(!out.dayDigests||typeof out.dayDigests!=='object')out.dayDigests={}
+ if(!out.restDays||typeof out.restDays!=='object')out.restDays={}
+ if(Array.isArray(out.rows)){
+  for(const r of out.rows){
+   if(r&&typeof r==='object'){
+    r.privateOnly=Boolean(r.privateOnly)
+    r.offline=Boolean(r.offline)
+   }
+  }
+ }
+ if(out.live&&typeof out.live==='object'){
+  out.live.privateOnly=Boolean(out.live.privateOnly)
+  out.live.offline=Boolean(out.live.offline)
+ }
+ return out
+}
+
+function safeCreateOfflineRow({task:tName,minutes,note='',criteria:cText='',dateMs=Date.now(),privateOnly=false}){
+ if(typeof createOfflineRow==='function'){
+  const r=createOfflineRow({task:tName,minutes,note,criteria:cText,dateMs,privateOnly})
+  if(r&&typeof r==='object')return r
+ }
+ const mins=Math.max(1,Math.min(720,Math.round(Number(minutes)||30)))
+ const now=Date.now()
+ const targetDay=day(dateMs)
+ const isToday=targetDay===day(now)
+ const endMs=isToday?now:(targetDay+20*3600000)
+ const startMs=Math.max(targetDay,endMs-mins*60000)
+ const row=startRow(String(tName||'离线学习').trim(),mins*60000,startMs,cText)
+ row.id='off_'+now+'_'+(++idSeq)
+ row.end=endMs;row.last=endMs
+ row.spans=[[startMs,endMs,'work']]
+ row.result='已完成'
+ row.note=String(note||'').trim()
+ row.offline=true
+ row.privateOnly=Boolean(privateOnly)
+ return row
+}
+
 function scenery(){
  let seed=423
  const rand=()=>((seed=seed*16807%2147483647)/2147483647)
@@ -164,13 +213,13 @@ function scenery(){
  <g stroke="#385e54" stroke-width="2.1" stroke-linecap="round" fill="none"><path d="M556 57q8-2 13 5 2-8 11-9M593 38q5-1 9 4 2-5 8-6M534 51q5-1 8 4 2-6 7-7"/></g>
  <path fill="url(#mist)" d="M0 0H900V310H0Z"/></svg>`
 }
-const scene=scenery(),pages={home:'今日专注',tasks:'目标待办',log:'时间记录',review:'每日复盘',settings:'陪伴设置'}
+const scene=scenery(),pages={home:'今日专注',tasks:'目标待办',log:'时间记录',review:'每日复盘',partner:'结伴共学',settings:'陪伴设置'}
 const tones=['#2E7E64','#C9893F','#5A8CAF','#8C6E99','#739B52']
 const appPalette=['#2E7E64','#5A8CAF','#C9893F','#8C6E99','#739B52','#BE6A5C']
 const color=t=>tones[Array.from(t).reduce((a,c)=>a+c.charCodeAt(0),0)%tones.length]
 const modal=$('modal')
 
-let data=normalizeData(),page='home',chosen=day(Date.now()),nowDay=chosen,models=[],presets=[],keys={},autoStart=false
+let data=ensureV05Data(normalizeData()),page='home',chosen=day(Date.now()),nowDay=chosen,models=[],presets=[],keys={},autoStart=false
 let task='',criteria='',plan=25,observe=false,verify=false,criteriaOpen=false
 let vision={},lastSave=0,lastClock=0,lastIsland='',msgTimer,confirmFn,notifyText='',idSeq=0,testState=null
 let idleReturn=null,idleReturnTimer=null,lastArchivedId=''
@@ -178,7 +227,10 @@ let taskList=[],taskDir='',taskDirDefault=true,taskFilter='all',collapsedTasks=n
 let decomposeState={open:false,text:'',busy:false,id:'',items:[],error:'',editingInput:false,editingDurIdx:-1}
 let railManual=null // null: 跟随视口 (<960px 自动 Rail), true: 强制收起, false: 强制展开
 let logRangeMode='active' // 'active' | 'full'
-let settingsTab='habits' // 'habits' | 'ai' | 'data'
+let settingsTab='habits' // 'habits' | 'ai' | 'data' | 'partner'
+let obState={open:false,step:1,mode:'choose',code:'',pass:'',myNick:'',busy:false,error:'',preview:null}
+let manualState={open:false,tab:'start'}
+let _checkBaseRows=null
 
 const live=()=>data.live, rows=()=>live()?[live(),...data.rows]:data.rows
 const currentPreset=()=>presets.find(p=>p.id===data.cloud.provider)||presets[0]||{id:'siliconflow',name:'硅基流动 SiliconFlow',baseUrl:'',isDomestic:true,note:'',models:[]}
@@ -191,7 +243,14 @@ const enginePayload=()=>({
  directDomestic:data.cloud.directDomestic
 })
 
-function save(){lastSave=Date.now();post('save',{data})}
+window.vigilBusy=()=>Boolean(live())
+function save(internal=false){
+ lastSave=Date.now()
+ if(!internal){
+  try{partnerSaved()}catch{toast('共享整理失败，已保留本机记录')}
+ }
+ post('save',{data})
+}
 function toast(s){$('toast').textContent=s;clearTimeout(msgTimer);msgTimer=setTimeout(()=>$('toast').textContent='',4200)}
 function button(a,s,cls='btn',extra=''){return '<button class="'+cls+'" data-a="'+a+'" '+extra+'>'+s+'</button>'}
 function icon(a,k,title,extra=''){return button(a,I(k),'icon','aria-label="'+esc(title)+'" title="'+esc(title)+'" '+extra)}
@@ -236,19 +295,27 @@ function inputTask(){
  if($('task'))task=$('task').value
  if($('criteria'))criteria=$('criteria').value
 }
-function navigate(p){inputTask();page=p;chosen=day(Date.now());draw();document.querySelector('main').scrollTop=0}
+function navigate(p){
+ inputTask()
+ if(p==='partner'&&!(partnerActive()))p='home'
+ page=p;chosen=day(Date.now());draw();document.querySelector('main').scrollTop=0
+ if((p==='home'||p==='partner')&&partnerActive()&&!verify)triggerPartnerSync(false)
+}
 function dateLabel(t){const d=new Date(t);return (d.getMonth()+1)+' 月 '+d.getDate()+' 日 · 星期'+'日一二三四五六'[d.getDay()]}
 function duration(){return plan?plan+' 分钟':'不设时长'}
 
 function heading(){
  const isRail=railManual===null?window.innerWidth<960:railManual
  let n=k=>button(k,I(k)+'<span class="nav-lbl">'+pages[k]+'</span>',page===k?'chosen':'','title="'+pages[k]+'"')
- $('nav').innerHTML=n('home')+n('tasks')+n('log')+n('review')
- const privText=data.engine==='cloud'?'记录存本机 · 云端实时分析':'记录与分析均在本机'
- const privHtml=data.engine==='cloud'?'记录存本机 · <span class="nw">云端实时分析</span>':'记录与分析均在本机'
+ const partnerNav=partnerActive()?n('partner'):''
+ $('nav').innerHTML=n('home')+n('tasks')+n('log')+n('review')+partnerNav
+ const privText=(window.vigilCloud?.state.enabled?'已开启个人云':'本机记录')+' · '+(data.engine==='cloud'?'云端 AI':'本机 AI')
+ const privHtml=esc(privText)
+
  const railTip=isRail?'展开侧栏':'收起侧栏'
  $('foot').innerHTML=(live()&&page!=='home'?button('home',I('clock')+'<span class="nav-lbl" id="mini"></span>','chosen','title="返回进行中的任务"'):'')+
   n('settings')+
+  button('openManual',I('help')+'<span class="nav-lbl">使用手册</span>','','title="使用手册与注意事项"')+
   '<div class="foot-sep"></div>'+
   button('privacyInfo',I('shield')+'<span class="nav-lbl">'+privHtml+'</span>','privacy-btn','title="'+privText+'（点击查看隐私说明）"')+
   button('toggleRail',I('sidebar')+'<span class="nav-lbl">'+railTip+'</span>','rail-toggle','title="'+railTip+'" aria-label="'+railTip+'"')
@@ -264,9 +331,10 @@ function heading(){
   icon('next','right','后一天',isToday?'disabled':'')+
  '</div>'
  const dirBtn=page==='tasks'?button('openTaskDir',I('folder')+'目录','dir-icon-btn','title="本地任务目录：'+esc(taskDir||'默认目录')+'（点击打开文件夹）"'):''
+ const pPill=page==='home'?partnerPresencePill():''
  const statusBtn=page==='settings'?'':button('settings','<i class="dot '+(badge.ready?'good':'')+'"></i>'+esc(badge.text),'status','title="点击前往 AI 引擎与隐私设置"')
- $('header').innerHTML='<div class="row"><h1>'+pages[page]+'</h1>'+(page==='home'?'<span class="date">'+dateLabel(nowDay)+'</span>':'')+'</div>'+
-  '<div class="hdr-right">'+(dates?dateCtrl:(dirBtn+statusBtn))+'</div>'
+ $('header').innerHTML='<div class="row"><h1>'+pages[page]+'</h1>'+(page==='home'||page==='partner'?'<span class="date">'+dateLabel(nowDay)+'</span>':'')+'</div>'+
+  '<div class="hdr-right">'+(dates?dateCtrl:(pPill+dirBtn+statusBtn))+'</div>'
 }
 
 function showPrivacyDialog(){
@@ -274,12 +342,12 @@ function showPrivacyDialog(){
  const p=currentPreset()
  ask('数据与隐私边界',
   '<p>Vigil 始终把你的数据主权放在第一位：</p>'+
-  '<div class="privacy-callout'+(isCloud?' is-cloud':'')+'">'+I('shield')+'<div><strong>'+(isCloud?'当前模式：云端实时分析（记录仍存本机）':'当前模式：纯本机运行（不经外网）')+'</strong><br>'+
+  '<div class="privacy-callout'+(isCloud?' is-cloud':'')+'">'+I('shield')+'<div><strong>'+(isCloud?'当前模式：云端实时分析（记录仍存本机）':'当前 AI 模式：本机运行')+'</strong><br>'+
   (isCloud
    ?'仅在你主动开启「AI 陪伴」时，向你所选的 <strong>'+esc(p.name)+'</strong> 发送当前屏幕缩略图用于瞬时理解，<strong>不保存截图文件</strong>。'
    :'画面仅在本机 Ollama 内存中分析，不经由任何外部服务器。')+
   '</div></div>'+
-  '<p>· 所有专注记录保存在本机 <code>sessions.json</code>，目标待办保存在你指定的本地 Markdown 目录。</p>'+
+  '<p>· 个人云同步自愿开启，选中资料本机加密后上传。结伴仅分享可见统计和主动发布内容。</p><p>· 所有专注记录保存在本机 <code>sessions.json</code>，目标待办保存在你指定的本地 Markdown 目录。</p>'+
   '<p>· API Key 使用 Windows DPAPI 独立加密保存于 <code>secrets.dat</code>，绝不写入明文记录或诊断日志。</p>',
   '前往隐私与引擎设置',()=>{settingsTab='ai';navigate('settings')})
 }
@@ -330,6 +398,7 @@ function home(){
       <div class="live-btns">${button('switch','切换任务','link')}${button('island',I('pip')+(data.island?'收起浮条':'显示浮条'),'link')}${button('pause',I(r.paused?'play':'pause')+(r.paused?'继续':'暂停'),'light')}${button('end','结束任务','btn-end')}</div>`
     :`${I('edit')}<input id="task" maxlength="90" aria-label="任务名称" placeholder="这段时间，想做什么？" value="${esc(task)}">${button('duration',I('clock')+duration()+I('down'),'','id="duration"')}${button('start',I('play')+'开始专注','primary')}`}
    </div>
+   ${r&&partnerActive()?`<div class="live-priv-row">${button('toggleLivePrivate',I('lock')+(r.privateOnly?'本段仅自己可见 · 不会共享给 TA':'仅自己可见（不共享给 TA）'),'live-priv-btn'+(r.privateOnly?' is-private':''),'title="点击切换本段是否向伴侣隐藏"')}</div>`:''}
    ${!r&&showCrit?`<div class="criteria-row">${I('target')}<input id="criteria" maxlength="120" aria-label="本段完成标准（可选）" placeholder="本段做到什么算完？（可选，例如：读完引言并摘 3 条笔记）" value="${esc(criteria)}">${icon('closeCriteria','close','收起完成标准')}</div>`:''}
    ${presetChips}
   </div>
@@ -459,27 +528,30 @@ function summary(p,from,allowToggle=false){
 
 function logItem(r,from){
  const s=stats(r,from,shift(from,1)),bk=breakTime(r,from,shift(from,1)),current=r===live()
- const apps=appBreakdown(r,3)
+ const apps=r.offline?[]:appBreakdown(r,3)
  const statusTxt=current?(r.paused?'已暂停':'进行中'):(r.result||'已归档')
  const pillCls=statusTxt==='已完成'?'pill is-done':(statusTxt==='已暂停'?'pill is-warm':'pill')
- const timeStr=hm(r.start)+' – '+(current?'现在':(day(r.end)!==day(r.start)?'次日 ':'')+hm(r.end))
- const planStr=r.plan?'预计 '+fmt(r.plan):'未设预计'
- const extraStr=(s.idle?' · 无输入 '+fmt(s.idle):'')+(bk?' · 离开 '+fmt(bk):'')
+ const timeStr=r.offline?('离线学习 · 补记 '+fmt(s.spent)):(hm(r.start)+' – '+(current?'现在':(day(r.end)!==day(r.start)?'次日 ':'')+hm(r.end)))
+ const planStr=r.offline?'':(r.plan?' · 预计 '+fmt(r.plan):' · 未设预计')
+ const extraStr=(s.idle>=60000?' · 无输入 '+fmt(s.idle):'')+(bk>=60000?' · 离开 '+fmt(bk):'')
  const appMiniHtml=apps.length
   ?`<span class="mini-app-bar">${apps.map((a,i)=>'<i style="width:'+a.pct+'%;background:'+appPalette[i%appPalette.length]+'"></i>').join('')}</span>`+
    `<span class="app-mini-tags">${apps.map(a=>'<span class="app-mini-tag">'+esc(a.name)+' '+Math.max(1,Math.round(a.ms/60000))+'m</span>').join('')}</span>`
   :''
+ const offlineTag=r.offline?'<span class="pill is-offline">离线学习</span>':''
+ const privTag=(partnerActive()&&r.privateOnly)?'<span class="pill is-priv" title="本段仅自己可见">'+I('lock')+'私密</span>':''
  return `<div class="log-entry">
   <div class="log-row-1">
    ${button(current?'home':'edit','<i class="dot" style="background:'+color(r.task)+'"></i><span class="log-title-txt clip">'+esc(r.task)+'</span>'+(r.criteria?'<span class="log-crit clip">· '+esc(r.criteria)+'</span>':''),'log-title-btn','data-id="'+r.id+'"')}
    <div class="log-r1-right">
+    ${offlineTag}${privTag}
     <span class="${pillCls}">${esc(statusTxt)}</span>
     <span class="t">${fmt(s.spent)}</span>
     ${current?button('home','查看','link'):(live()?'':button('again',I('repeat')+'再做一次','btn-again','data-id="'+r.id+'"'))+icon('edit','edit','查看详情与复盘','data-id="'+r.id+'"')}
    </div>
   </div>
   <div class="log-row-2">
-   <span>${timeStr} · ${planStr}${extraStr}</span>
+   <span>${timeStr}${planStr}${extraStr}</span>
    ${appMiniHtml}
   </div>
   ${r.note?'<div class="log-row-3">'+esc(r.note)+'</div>':''}
@@ -492,9 +564,12 @@ function daily(){
  const title=page==='home'?'今日记录':'任务明细'
  const recentBar=page==='home'&&lastArchivedId&&!live()?'<div class="note quiet-note"><span>已静默记录刚才的专注，随时可点开补写或回看时间构成。</span><div class="note-acts">'+button('edit','查看详情','link','data-id="'+esc(lastArchivedId)+'"')+button('dismissArchive','知道了','link')+'</div></div>':''
  const entries=p.entries.slice(0,page==='home'?5:undefined)
- return recentBar+summary(p,from,isLog)+'<div class="bar"><h2>'+title+'</h2>'+(page==='home'?button('log','全部记录'+I('right'),'link'):button('reviewDate','按任务汇总'+I('right'),'link'))+'</div>'+
+ const rightBar=page==='home'
+  ?button('log','全部记录'+I('right'),'link')
+  :'<div class="bar-acts">'+button('openOffline',I('plus')+'补记离线学习','btn-offline-add')+button('reviewDate','按任务汇总'+I('right'),'link')+'</div>'
+ return recentBar+summary(p,from,isLog)+'<div class="bar"><h2>'+title+'</h2>'+rightBar+'</div>'+
   (entries.length?'<div class="log-list">'+entries.map(r=>logItem(r,from)).join('')+'</div>':'<div class="panel"><div class="empty" style="padding:8px 0">'+I('stack')+(from===nowDay?'点上方常用预设或写下任务即可开始，结束后可回看时间构成。':'这一天还没有专注记录。')+'</div></div>')+
-  ((p.idle||p.awayBreak)?'<p class="muted" style="margin-top:8px">灰色代表未归因的无输入时段，浅棕代表确认的离开/休息时段。</p>':'')
+  ((p.idle>=60000||p.awayBreak>=60000)?'<p class="muted" style="margin-top:8px">灰/棕条分别标示无输入与离开时段。'+button('openManualNotes','详见使用手册 →','manual-inline-link')+'</p>':'')
 }
 
 function review(){
@@ -516,8 +591,7 @@ function review(){
         return crossPlan?'跨日延续 · 总预计 '+fmt(crossPlan):'自由计时'
        })()
      return '<div class="detail"><div style="flex:1;min-width:0"><h3 class="clip">'+esc(g.task)+'</h3><p>'+g.count+' 个时段 · 完成 '+g.finished+' 次 · '+planDesc+'</p><div class="meter"><i style="width:'+(p.spent?g.spent*100/p.spent:0)+'%;background:'+color(g.task)+'"></i></div></div><b class="t">'+fmt(g.spent)+'</b></div>'
-    }).join('')+
-    '<p style="margin-top:8px">同名任务自动合并；跨日任务按实际日期拆分用时。</p>'
+    }).join('')
    :'<div class="empty" style="padding:8px 0">'+I('review')+'这一天还没有记录，开始一段专注后会在这里汇总投入与时间分配。</div>'}
  </section>`
 
@@ -576,7 +650,9 @@ function settings(){
  const tabs=`<div class="settings-tabs" role="tablist">
   ${button('setTabHabits','陪伴习惯','stab'+(settingsTab==='habits'?' chosen':''))}
   ${button('setTabAi','AI 引擎与隐私','stab'+(settingsTab==='ai'?' chosen':''))}
+  ${button('openCloud','我的数据','stab')}
   ${button('setTabData','数据与诊断','stab'+(settingsTab==='data'?' chosen':''))}
+  ${button('setTabPartner','双人结伴','stab'+(settingsTab==='partner'?' chosen':''))}
  </div>`
 
  if(settingsTab==='habits'){
@@ -600,7 +676,7 @@ function settings(){
 
   const cloudCard=`<div class="engine-card">
    <div class="pair"><h3>云端运行（不占显存，轻薄本友好）</h3><small>支持国内直连 · 自动适配参数</small></div>
-   <div class="privacy-callout is-cloud">${I('shield')}<span>仅在开启 AI 陪伴时，向你所选云端接口发送当前屏幕用于瞬时理解（不保存截图）；专注记录与 API Key 均仅存本机。</span></div>
+   <div class="privacy-callout is-cloud">${I('shield')}<span>仅在开启 AI 陪伴时，向你所选云端接口发送当前屏幕用于瞬时理解（不保存截图）；个人云同步和结伴分享由你单独开启。</span></div>
    <div class="detail"><div><b>云端服务商</b><p>${esc(p.note||'支持兼容 OpenAI Chat Completions 协议的视觉模型')}</p></div>
    <select id="provider" aria-label="选择云端服务商">${presets.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===data.cloud.provider?'selected':'')+'>'+esc(x.name)+'</option>').join('')}</select></div>
    ${p.id==='custom'?`<div class="detail"><div><b>接口地址（Base URL）</b><p>公网接口仅允许 HTTPS，例如 https://example.com/v1/</p></div><input class="field-in" id="customUrl" placeholder="https://.../v1/" value="${esc(data.cloud.customUrl)}"></div>`:''}
@@ -625,20 +701,21 @@ function settings(){
   </section>`
  }
 
+ if(settingsTab==='partner')return tabs+renderPartnerSettings()
+
  return tabs+`<section class="panel"><h2>本地 Markdown 目标目录</h2>
-  <div class="detail"><div><b>当前目录</b><p><code>${esc(taskDir||'默认目录')}</code></p><p>每个目标与行动对应独立 <code>.md</code> 文件，兼容 Obsidian TaskNotes，只安全更新受管属性与日志区块。</p></div>
+  <div class="detail"><div><b>当前目录</b><p><code>${esc(taskDir||'默认目录')}</code></p><p>每个节点对应独立 <code>.md</code> 文件，兼容 Obsidian TaskNotes 无损读写。${button('openManualTasks','详见使用手册 →','manual-inline-link')}</p></div>
   <div class="row">${button('openTaskDir','打开文件夹','btn')}${button('pickTaskDir','切换目录','btn')}${!taskDirDefault?button('resetTaskDir','恢复默认','btn'):''}</div></div>
  </section>
  <section class="panel"><h2>本机数据与脱敏诊断</h2>
-  <div class="detail"><div><b>数据存储位置</b><p>专注记录保存在 <code>%LocalAppData%\\VigilCompanionDev\\sessions.json</code>，API Key 经 Windows DPAPI 加密保存在 <code>secrets.dat</code>，全程不保存屏幕截图。</p></div></div>
-  <div class="detail"><div><b>脱敏诊断日志</b><p>仅记录引擎名称、耗时、状态码与错误摘要，不包含密钥、截图或窗口标题。</p></div>
+  <div class="detail"><div><b>本机存储与隐私</b><p>个人云与结伴分享独立开关，全程不保存截图。${button('openManualPrivacy','详见使用手册 →','manual-inline-link')}</p></div>
   <div class="row">${button('openDiag','查看诊断日志','btn')}${button('clearDiag','清空日志','btn')}</div></div>
  </section>`
 }
 
 function draw(){
  heading()
- $('view').innerHTML=page==='home'?home():page==='tasks'?tasksPage():page==='log'?'<div id="daily"></div>':page==='review'?review():settings()
+ $('view').innerHTML=page==='home'?home():page==='tasks'?tasksPage():page==='log'?'<div id="daily"></div>':page==='review'?review():page==='partner'?partnerPage():settings()
  paint(true)
 }
 
@@ -781,6 +858,7 @@ function begin(customTask,customPlan,customCriteria,meta=null){
  const cText=(customCriteria!==undefined?customCriteria:criteria).trim()
  if(!tName){$('task')?.focus();toast('先写下这段时间要做的事，或点击下方常用预设');return}
  data.live=startRow(tName,pMin*60000,Date.now(),cText,meta)
+ if(partnerActive())partnerV2.track(data.partner,data.live)
  if(meta&&meta.warmupMin)data.live.warmupMode=true
  task='';criteria='';criteriaOpen=false;lastArchivedId='';clearIdleReturn()
  resetVision();save();draw()
@@ -922,7 +1000,7 @@ function renderDecomposeBody(){
  const isReviewStep=items.length>0&&!decomposeState.editingInput
 
  if(!isReviewStep){
-  return '<div class="dec-hint">按 <strong>Win + H</strong> 可直接语音口述，也可以粘贴聊天记录或备忘段落。AI 会整理成清晰的层级与第一步，由你确认后再加入目标待办。</div>'+
+  return '<div class="dec-hint">按 <strong>Win + H</strong> 语音口述或粘贴想法，AI 会整理为层级与第一步。</div>'+
    '<label for="decInput">说出或贴入你想推进的事</label>'+
    '<textarea id="decInput" rows="5" maxlength="3000" placeholder="例如：下个月想推进 Paper3 初稿，但文献还没看熟有点怕动笔；另外每天想坚持 20 分钟英文口语准备申博面试…">'+esc(decomposeState.text)+'</textarea>'+
    '<div class="dec-bar"><small>当前引擎：'+esc(badge.text)+(badge.ready?'':'（请先在设置中配置本地或云端引擎）')+'</small>'+
@@ -1031,6 +1109,8 @@ function openDivertModal(){
    if(!r.paused)advance(r,now,false)
    const {archived,next}=splitDiversion(r,nt,Number($('divPlan').value)*60000,'',since,now)
    data.rows.unshift(archived)
+   next.privateOnly=r.privateOnly
+   if(partnerActive()&&Object.hasOwn(data.partner.tracked,r.id))partnerV2.track(data.partner,next)
    data.live=next
    clearIdleReturn();resetVision();save();navigate('home')
    toast('已将刚才 '+mins+' 分钟拆入「'+nt+'」')
@@ -1057,6 +1137,7 @@ function end(){
  if(!live())return
  if(modal.open)modal.close()
  const r=finishRecord()
+ if(partnerActive()&&!verify)triggerPartnerSync(false)
  if(data.prefs.quietEnd){
   lastArchivedId=r.id
   navigate('home')
@@ -1087,8 +1168,284 @@ let editing,reviewId='',reflectText='',outcome=''
 modal.addEventListener('close',()=>{
  post('stopReview');reviewId=''
  if(decomposeState.open){decomposeState.open=false;if(decomposeState.busy){post('cancelDecompose');decomposeState.busy=false}}
- modal.classList.remove('wide')
+ if(obState.open){
+  obState.open=false
+  if(!data.prefs.onboardingDone&&!verify){data.prefs.onboardingDone=true;save()}
+ }
+ manualState.open=false
+ modal.classList.remove('wide','dlg-ob','dlg-manual')
 })
+
+function copyTextFallback(txt){
+ if(!txt)return
+ if(navigator.clipboard&&navigator.clipboard.writeText){
+  navigator.clipboard.writeText(txt).then(()=>toast('已复制到剪贴板')).catch(()=>fallbackCopy())
+ }else fallbackCopy()
+ function fallbackCopy(){
+  const ta=document.createElement('textarea')
+  ta.value=txt;ta.style.position='fixed';ta.style.opacity='0'
+  document.body.appendChild(ta);ta.select()
+  try{document.execCommand('copy');toast('已复制到剪贴板')}catch{toast('请手动选中上方口令复制')}
+  document.body.removeChild(ta)
+ }
+}
+
+/* ===== v0.5 模块 1：首次安装 3 步轻引导弹窗 ===== */
+function openOnboardingModal(step=1){
+ obState.open=true;obState.step=step;obState.error='';obState.busy=false
+ if(step===1&&!obState.mode)obState.mode='choose'
+ manualState.open=false
+ modal.classList.remove('wide','dlg-manual')
+ modal.classList.add('dlg-ob')
+ renderOnboardingModal()
+ if(!modal.open)modal.showModal()
+}
+
+function finishOnboarding(nextAction='stay'){
+ data.prefs.onboardingDone=true
+ obState.open=false
+ save()
+ if(modal.open)modal.close()
+ if(nextAction==='warmup'){
+  page='home';plan=5;criteriaOpen=false;draw()
+  document.querySelector('main').scrollTop=0
+  $('task')?.focus()
+  toast('已调至 5 分钟热身，写下任意一件小事即可起步')
+ }else if(nextAction==='decompose'){
+  navigate('tasks')
+  openDecomposeModal()
+ }else{
+  draw()
+ }
+}
+
+function renderOnboardingModal(){
+ const s=obState.step
+ const brandSvg='<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#155947"/><circle cx="24" cy="16" r="7" fill="#ffcd80"/><path d="M10 21 24 36 38 21" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+ const dots=[1,2,3].map(i=>'<span class="ob-step-dot '+(i===s?'active':i<s?'done':'')+'"></span>').join('')
+ let bodyHtml='',footHtml=''
+
+ if(s===1){
+  const inviteSelected=false
+
+  bodyHtml=`<div class="ob-title">欢迎来到 Vigil</div>
+   <div class="ob-sub">安静陪你起步，轻盈记录每一段专注。记录与笔记均保存于本机，不打扰、不制造焦虑。</div>
+   <div class="ob-choice-grid">
+    ${button('obChooseInvite','<span class="ob-icon-badge">'+I('partner')+'</span><b>我有伴侣邀请口令</b><span>输入邀请，双方核对后共享可见统计</span>','ob-choice-card'+(inviteSelected?' is-selected':''))}
+    ${button('obChooseSolo','<span class="ob-icon-badge">'+I('clock')+'</span><b>先独自使用 · 仅用本机</b><span>100% 纯净单人空间，零社交痕迹；以后随时可在设置开启结伴</span>','ob-choice-card'+(!inviteSelected?' is-selected':''))}
+   </div>
+   ${button('openCloud','我的数据 · 开启个人云同步或从云端恢复','link')}`
+  footHtml=`<small class="muted">第 1 步 / 共 3 步</small>${!inviteSelected?button('obNextStep','下一步'+I('right'),'primary'):''}`
+ }else if(s===2){
+  bodyHtml=`<div class="ob-title">30 秒看懂 Vigil 的轻节奏</div>
+   <div class="ob-sub">不强迫完美计划，只需极轻三步，就能把模糊想法变成可回看的专注足迹。</div>
+   <div class="ob-rhythm-grid">
+    <div class="ob-rhythm-card">
+     <span class="ob-icon-badge">${I('play')}</span>
+     <span class="ob-rhythm-num">01 · 起步</span>
+     <b>5 分钟热身起步</b>
+     <p>难动笔时先做 5 分钟，进入状态后再一键顺延，彻底告别拖延阻力。</p>
+    </div>
+    <div class="ob-rhythm-card">
+     <span class="ob-icon-badge">${I('pip')}</span>
+     <span class="ob-rhythm-num">02 · 陪伴</span>
+     <b>顶部浮条安静陪伴</b>
+     <p>平时精简停靠屏幕顶部，到点轻提醒一次并继续正计时，不强行打断心流。</p>
+    </div>
+    <div class="ob-rhythm-card">
+     <span class="ob-icon-badge">${I('review')}</span>
+     <span class="ob-rhythm-num">03 · 沉淀</span>
+     <b>晚间 1 分钟复盘</b>
+     <p>自动汇总每段产出与应用构成，看清今天真正推进了什么。</p>
+    </div>
+   </div>
+   ${partnerActive()?'<div class="ob-partner-banner">'+I('partner')+'<span>已开启 1v1 结伴共学：白天只见在场与段数，晚上一起同框复盘今日推进。</span></div>':''}`
+  footHtml=`${button('obPrevStep','上一步','btn')}${button('obNextStep','下一步'+I('right'),'primary')}`
+ }else{
+  bodyHtml=`<div class="ob-title">选一个最轻的方式开始今天</div>
+   <div class="ob-sub">随时可以从左下角「使用手册」重新查看快捷键、隐私边界与注意事项。</div>
+   <div class="ob-action-list">
+    ${button('obActWarmup','<div class="ob-act-left"><span class="ob-icon-badge">'+I('play')+'</span><div><b>先试跑 5 分钟热身</b><small>直接进入首页并预设 5 分钟，马上迈出今天第一步</small></div></div>'+I('right'),'ob-act-card is-primary-act')}
+    ${button('obActDecompose','<div class="ob-act-left"><span class="ob-icon-badge">'+I('star')+'</span><div><b>口述想法，拆第一个目标</b><small>按 Win + H 语音说出近期计划，让 AI 整理成清晰第一步</small></div></div>'+I('right'),'ob-act-card')}
+    ${button('obActEnter','<div class="ob-act-left"><span class="ob-icon-badge">'+I('home')+'</span><div><b>直接进入 Vigil</b><small>先自由逛一逛界面，想开始时随时动笔</small></div></div>'+I('right'),'ob-act-card')}
+   </div>`
+  footHtml=`${button('obPrevStep','上一步','btn')}${button('obActEnter','进入 Vigil','primary')}`
+ }
+
+ modal.innerHTML=`<div class="ob-top">
+   <div class="ob-brand">${brandSvg}<span>Vigil</span></div>
+   <div class="ob-steps-ind">${dots}</div>
+   ${button('obSkip','跳过','ob-skip')}
+  </div>
+  <div class="dlg-body-wrap"><div class="dlg-body">${bodyHtml}</div></div>
+  <div class="ob-foot">${footHtml}</div>`
+ const bodyEl=modal.querySelector('.dlg-body')
+ if(bodyEl){bodyEl.addEventListener('scroll',syncDialogFade,{passive:true});requestAnimationFrame(syncDialogFade)}
+}
+
+/* ===== v0.5 模块 2：随时可查「使用手册与注意事项」（4 栏速查弹窗） ===== */
+function openManualModal(tab='start'){
+ manualState.open=true;manualState.tab=tab||'start'
+ obState.open=false
+ modal.classList.remove('wide','dlg-ob')
+ modal.classList.add('dlg-manual')
+ renderManualModal()
+ if(!modal.open)modal.showModal()
+}
+
+function renderManualModal(){
+ const t=manualState.tab
+ const tabs=`<div class="manual-tabs" role="tablist">
+  ${button('manTabStart','上手与快捷键','mtab'+(t==='start'?' chosen':''))}
+  ${button('manTabPrivacy','隐私与边界','mtab'+(t==='privacy'?' chosen':''))}
+  ${button('manTabTasks','目标树与 .md','mtab'+(t==='tasks'?' chosen':''))}
+  ${button('manTabNotes','常见注意事项','mtab'+(t==='notes'?' chosen':''))}
+ </div>`
+
+ let content=''
+ if(t==='start'){
+  content=`<div class="manual-grid">
+   <div class="manual-card">
+    <h4>${I('play')}5 分钟热身起步</h4>
+    <p>从首页「今日第一步」或目标树点击「先做 5 分钟」，降低启动门槛；到点后可一键转为 25 分钟继续。</p>
+   </div>
+   <div class="manual-card">
+    <h4>${I('pip')}顶部浮条操作</h4>
+    <p>专注期间自动停靠屏幕顶部，悬停展开暂停、+10 分顺延、结束与 ↗ 返回主窗；点计时区亦可唤回主窗。</p>
+   </div>
+   <div class="manual-card">
+    <h4>${I('check')}结束静默归档</h4>
+    <p>默认开启静默记录，不强弹大表单打断心流；随时可在首页轻条或「时间记录」点开补写收获与自评。</p>
+   </div>
+   <div class="manual-card">
+    <h4>${I('book')}离线学习补记</h4>
+    <p>阅读纸质书、听课或在图书馆自习时，可在「时间记录」或「结伴共学」点击「+ 补记离线学习」。</p>
+   </div>
+   <div class="manual-card span-2">
+    <h4>${I('star')}桌面高频快捷键</h4>
+    <div class="kbd-list">
+     <div class="kbd-row"><span>切换主页面${partnerActive()?'（含结伴共学）':''}</span><kbd>Ctrl + 1${partnerActive()?'~5':'~4'}</kbd></div>
+     <div class="kbd-row"><span>关闭当前弹窗</span><kbd>Esc</kbd></div>
+     <div class="kbd-row"><span>系统语音口述（拆解弹窗）</span><kbd>Win + H</kbd></div>
+     <div class="kbd-row"><span>首页输入框快速开始专注</span><kbd>Enter</kbd></div>
+    </div>
+   </div>
+  </div>`
+ }else if(t==='privacy'){
+  content=`<div class="manual-grid">
+   <div class="manual-card">
+    <h4>${I('shield')}本地运行 vs 云端分析</h4>
+    <p>本地模式仅在 Ollama 内存中分析，不联网；云端模式仅在主动开启「AI 陪伴」时发送当前屏幕用于瞬时理解，<strong>绝不保存任何截图文件</strong>。</p>
+   </div>
+   <div class="manual-card">
+    <h4>${I('lock')}本机数据与加密密钥</h4>
+    <p>专注记录保存于本机 <code>sessions.json</code>；云端 API Key 与伴侣房间密钥均经 Windows DPAPI 加密存于 <code>secrets.dat</code>，不写明文日志。</p>
+   </div>
+   <div class="manual-card is-allow">
+    <h4>${I('check')}可分享内容</h4>
+    <ul class="boundary-list">
+     <li>专注段数、累计时长（含离线学习）</li>
+     <li>自愿开启的在场状态</li>
+     <li>逐项确认的任务名和打卡短文</li>
+     <li>今日是否标记为休息日与温和回应贴纸</li>
+    </ul>
+   </div>
+   <div class="manual-card is-deny">
+    <h4>${I('close')}不会自动分享给伴侣</h4>
+    <ul class="boundary-list">
+     <li>任何桌面截图或屏幕画面</li>
+     <li>微信、浏览器等具体前台应用耗时</li>
+     <li>分心偏离提醒次数、无输入与离开时长</li>
+     <li>本地 Markdown 文件路径与 API Key</li>
+    </ul>
+   </div>
+   <div class="manual-card span-2">
+    <h4>${I('lock')}单段「仅自己可见」安全阀</h4>
+    <p>开启双人结伴后，专注进行中与结束复盘弹窗均提供「仅自己可见」开关；勾选后该段专注记录将彻底从伴侣同步日报中排除。</p>
+   </div>
+  </div>`
+ }else if(t==='tasks'){
+  content=`<div class="manual-grid">
+   <div class="manual-card">
+    <h4>${I('tasks')}3 层目标树与双轨进度</h4>
+    <p>支持「长期目标 → 阶段任务 → 具体行动」3 层结构；父级自动汇总子项完成数与实际投入 / 预计时长，行动节点常驻 5 分热身。</p>
+   </div>
+   <div class="manual-card">
+    <h4>${I('folder')}Obsidian TaskNotes 无损读写</h4>
+    <p>每个节点对应独立 <code>.md</code> 文件，完全兼容已有 TaskNotes YAML 属性；写回时仅更新受管字段与专注日志区块，绝不覆盖手写正文。</p>
+   </div>
+   <div class="manual-card span-2">
+    <h4>${I('shield')}本机文件位置</h4>
+    <p>· 专注账本：<code>%LocalAppData%\\VigilCompanionDev\\sessions.json</code><br>
+    · 加密密钥：<code>%LocalAppData%\\VigilCompanionDev\\secrets.dat</code><br>
+    · 目标目录：<code>${esc(taskDir||'默认本地任务目录')}</code>（可在「陪伴设置 → 数据与诊断」随时切换）</p>
+   </div>
+  </div>`
+ }else{
+  content=`<div class="manual-grid">
+   <div class="manual-card">
+    <h4>${I('clock')}到期只提醒一次，继续正计时</h4>
+    <p>达到预计时长后仅在横幅与顶部浮条温和提醒一次，计时会继续正向累加，不会强行中止，可一键「+10 分钟」顺延或直接收尾。</p>
+   </div>
+   <div class="manual-card">
+    <h4>${I('coffee')}90 秒无输入暂停与归来确认</h4>
+    <p>连续 90 秒无键鼠操作时自动暂停画面分析（计时不中断）；若安静 ≥ 5 分钟后归来，会弹出柔和轻确认条让你决定算在思考还是离开休息。</p>
+   </div>
+   <div class="manual-card">
+    <h4>${I('star')}持续偏离 5 分钟角落轻卡片</h4>
+    <p>连续偏离触发顶部浮条轻提醒后，若持续 5 分钟才在屏幕角落补发一次轻卡片（绝不做全屏遮罩），支持一键将偏离时段拆入新任务。</p>
+   </div>
+   <div class="manual-card">
+    <h4>${I('book')}离线学习补记与柔和连胜</h4>
+    <p>离桌学习可通过「+ 补记离线学习」纳入账本与复盘；伴侣周里程碑每周自带 2 天休息日保护，生病或外出休息也不打断共同连胜。</p>
+   </div>
+  </div>`
+ }
+
+ modal.innerHTML=`<div class="pair dlg-head"><h2>使用手册与注意事项</h2>${icon('close','close','关闭')}</div>
+  ${tabs}
+  <div class="dlg-body-wrap"><div class="dlg-body">${content}</div></div>
+  <div class="buttons">
+   <div class="manual-foot-left">${button('reopenOnboarding','重新打开首次引导','btn')}</div>
+   ${button('close','知道了','primary')}
+  </div>`
+ const bodyEl=modal.querySelector('.dlg-body')
+ if(bodyEl){bodyEl.addEventListener('scroll',syncDialogFade,{passive:true});requestAnimationFrame(syncDialogFade)}
+}
+
+/* ===== v0.5 模块 3：一键「补记离线学习」轻弹窗 ===== */
+function openOfflineModal(){
+ let pickedMin=45
+ const showPriv=Boolean(partnerActive())
+ ask('补记离线学习',
+  '<label>补记日期</label><input type="date" id="offDate" required max="'+todayIsoString()+'" value="'+todayIsoString(page==='log'?chosen:Date.now())+'">'+
+  '<p>按本机日期补记。结伴按北京时间汇总，仅同步配对后、近 30 天内的可见记录，其他日期仅改个人账本。</p>'+
+  '<label for="offTask">学了什么？</label><input id="offTask" maxlength="90" placeholder="例如：图书馆精读教材第 3 章 / 课堂听讲与笔记">'+
+  '<label>学习时长</label><div class="fields" id="offChips">'+[30,45,60,90].map(m=>button('offMinChip',m+' 分',m===pickedMin?'chosen':'','data-min="'+m+'"')).join('')+'</div>'+
+  '<label for="offMin">自定义分钟数</label><input id="offMin" type="number" min="1" max="720" value="'+pickedMin+'">'+
+  '<label for="offNote">一句话收获（可选）</label><input id="offNote" maxlength="200" placeholder="写下记住的要点或推进（可选）">'+
+  (showPriv?'<label class="priv-check"><input type="checkbox" id="offPriv">'+I('lock')+'<span>仅自己可见（不共享给 TA）</span></label>':''),
+  '保存补记',()=>{
+   const tName=($('offTask')?.value||'').trim()
+   if(!tName){$('offTask')?.focus();toast('先写下这段离线学习的内容');return false}
+   const mins=Math.max(1,Math.min(720,Number($('offMin')?.value)||0))
+   if(!mins){$('offMin')?.focus();toast('请输入有效的学习分钟数');return false}
+   const note=($('offNote')?.value||'').trim()
+   const priv=Boolean($('offPriv')?.checked)
+   if(!$('offDate').reportValidity())return false
+   const targetDateMs=+new Date($('offDate').value+'T00:00:00')
+   const row=safeCreateOfflineRow({task:tName,minutes:mins,note,criteria:'',dateMs:targetDateMs,privateOnly:priv})
+   if(partnerActive()){
+    row.recordedAt=Date.now()
+    partnerV2.track(data.partner,row)
+   }
+   data.rows.unshift(row)
+   save();draw()
+   if(partnerActive()&&!verify)triggerPartnerSync(false)
+   toast('已补记离线学习「'+tName+'」（'+mins+' 分）')
+  })
+ $('offTask')?.focus()
+}
 
 function reflect(){
  if(!editing||!$('editTask')||!isEngineReady(data,models,keys))return
@@ -1163,6 +1520,9 @@ function edit(r,fresh=false){
   (s.idle?'<label style="margin-top:4px;font-weight:500"><input type="checkbox" id="include" '+(r.includeIdle?'checked':'')+'> 计入未归因无输入的 '+fmt(s.idle)+'</label>':'')+
   '<label style="margin-top:8px">这段进展如何？</label><div class="fields" id="outcome"></div>'+
   '<label for="note">顺手记一句（可选）</label><textarea id="note" rows="3" maxlength="800" placeholder="顺手记一句收获、卡点或下次从哪接上（可选）">'+esc(r.note)+'</textarea>'+
+  (partnerActive()?'<label class="priv-check"><input type="checkbox" id="editPrivateOnly" '+(r.privateOnly?'checked':'')+'>'+I('lock')+'<span>仅自己可见（不共享给 TA）</span><small>开启后从伴侣日报中隐藏</small></label>':'')+
+  '<label>记录日期（本机）</label><input id="editDate" type="date" required max="'+todayIsoString()+'" value="'+todayIsoString(r.start)+'">'+
+  (partnerActive()?'<p>改动或删除会重新计算共享统计，并撤下相关文字、标题和回应。配对前或超过 30 天的日期仅改个人账本。</p>':'')+
   (readyNow?'<div class="row" style="margin-top:6px">'+button('reflect',I('star')+'请 AI 给一句温和复盘问题','link','id="reflectBtn"')+'</div>':'')+
   '<p id="reflection">'+esc(reflectText)+'</p>'+
   processCard+
@@ -1170,8 +1530,20 @@ function edit(r,fresh=false){
   '保存记录',()=>{
    const name=$('editTask').value.trim()
    if(!name){$('doneEditPanel')?.classList.remove('hidden');$('warning').textContent='任务名称不能为空';return false}
+   if(!$('editDate').reportValidity())return false
+   const delta=+new Date($('editDate').value+'T00:00:00')-day(r.start)
+   const changed=delta||name!==r.task||r.note!==$('note').value.trim()||r.criteria!==$('editCriteria').value.trim()||r.result!==picked||r.reflection!==reflectText&&!!(r.reflection||reflectText)
+   if(partnerActive()&&changed&&Object.hasOwn(data.partner.tracked,r.id))data.partner.tracked[r.id]++
+   if(delta){
+    for(const k of ['start','last','end'])if(Number.isFinite(r[k]))r[k]+=delta
+    for(const span of r.spans){span[0]+=delta;span[1]+=delta}
+    for(const item of [...r.events||[],...r.segments||[]])for(const k of ['start','end','at'])if(Number.isFinite(item[k]))item[k]+=delta
+   }
    r.task=name;r.criteria=$('editCriteria').value.trim();r.reflection=reflectText;r.result=picked;r.note=$('note').value.trim();r.includeIdle=$('include')?.checked??true
-   save();syncTaskSession(r);draw();toast('记录已保存')
+   if(partnerActive()&&$('editPrivateOnly'))r.privateOnly=Boolean($('editPrivateOnly').checked)
+   save();syncTaskSession(r);draw()
+   if(partnerActive()&&!verify)triggerPartnerSync(false)
+   toast('记录已保存')
   },true,false,{deleteLabel:'放弃此记录',deleteClass:'btn-danger-link'})
 
  const procToggle=$('procToggle')
@@ -1310,7 +1682,48 @@ function handle(a,b){
  if(a==='setTabHabits'){settingsTab='habits';draw();return}
  if(a==='setTabAi'){settingsTab='ai';draw();return}
  if(a==='setTabData'){settingsTab='data';draw();return}
- if(a==='delete'){ask('放弃这条专注记录？','<p>本次时段、应用构成、活动轨迹与笔记都会移除，无法撤销。</p>','确认放弃',()=>{data.rows=data.rows.filter(r=>r.id!==editing.id);if(lastArchivedId===editing.id)lastArchivedId='';save();draw()});return}
+ if(a==='setTabPartner'){settingsTab='partner';draw();return}
+ if(a==='toggleLivePrivate'){
+  const r=live()
+  if(r){
+   r.privateOnly=!r.privateOnly;save();draw()
+   toast(r.privateOnly?'本段已设为仅自己可见，不会共享给 TA':'本段已允许计入共享统计')
+  }
+  return
+ }
+ if(a==='openManual'){openManualModal('start');return}
+ if(a==='openManualNotes'){openManualModal('notes');return}
+ if(a==='openManualTasks'){openManualModal('tasks');return}
+ if(a==='openManualPrivacy'){openManualModal('privacy');return}
+ if(a==='manTabStart'){manualState.tab='start';renderManualModal();return}
+ if(a==='manTabPrivacy'){manualState.tab='privacy';renderManualModal();return}
+ if(a==='manTabTasks'){manualState.tab='tasks';renderManualModal();return}
+ if(a==='manTabNotes'){manualState.tab='notes';renderManualModal();return}
+ if(a==='reopenOnboarding'){openOnboardingModal(1);return}
+ if(a==='obSkip'){finishOnboarding('stay');return}
+ if(a==='obChooseInvite'){finishOnboarding();settingsTab='partner';navigate('settings');return}
+ if(a==='openCloud'){if(obState.open)finishOnboarding();window.vigilCloud.open();return}
+ if(a.startsWith('v2')){partnerAction(a).catch(()=>toast('操作未完成，请重试'));return}
+ if(a==='obChooseSolo'){
+  if(obState.mode!=='choose'){obState.mode='choose';obState.error='';renderOnboardingModal();return}
+  obState.step=2;renderOnboardingModal();return
+ }
+
+ if(a==='obPrevStep'){obState.step=Math.max(1,obState.step-1);renderOnboardingModal();return}
+ if(a==='obNextStep'){obState.step=Math.min(3,obState.step+1);renderOnboardingModal();return}
+ if(a==='obActWarmup'){finishOnboarding('warmup');return}
+ if(a==='obActDecompose'){finishOnboarding('decompose');return}
+ if(a==='obActEnter'){finishOnboarding('stay');return}
+
+ if(a==='openOffline'){openOfflineModal();return}
+ if(a==='offMinChip'){
+  const m=Number(b.dataset.min)||45
+  if($('offMin'))$('offMin').value=m
+  modal.querySelectorAll('#offChips button').forEach(btn=>btn.classList.toggle('chosen',Number(btn.dataset.min)===m))
+  return
+ }
+
+ if(a==='delete'){ask('放弃这条专注记录？','<p>本次时段、应用构成、活动轨迹与笔记都会移除，无法撤销。涉及共享时同时撤下关联打卡文字与回应。</p>','确认放弃',()=>{data.rows=data.rows.filter(r=>r.id!==editing.id);if(lastArchivedId===editing.id)lastArchivedId='';save();draw()});return}
  if(a==='deleteTaskConfirm'){ask('删除这个目标节点？','<p>将删除对应的本地 <code>.md</code> 文件（'+esc(editing?.fileName||'')+'），无法撤销。</p>','确认删除',()=>{post('deleteTask',{id:editing.id})});return}
  if(a==='taskFilter'){taskFilter=b.dataset.st||'all';draw();return}
  if(a==='toggleFold'){const id=b.dataset.tid;if(collapsedTasks.has(id))collapsedTasks.delete(id);else collapsedTasks.add(id);draw();return}
@@ -1452,12 +1865,14 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&modal.open){modal.close();return}
  if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&!modal.open){
   const map={'1':'home','2':'tasks','3':'log','4':'review'}
+  if(partnerActive())map['5']='partner'
   if(map[e.key]){e.preventDefault();navigate(map[e.key]);return}
  }
  if(e.repeat||e.key!=='Enter')return
  if(e.target.id==='task'||e.target.id==='criteria')begin()
  if(e.target.id==='minutes')handle('ok')
  if(e.target.id==='apiKeyInput')handle('saveKey')
+
  if(e.target.classList.contains('dec-min-in')){decomposeState.editingDurIdx=-1;refreshDecomposeDialog()}
 })
 
@@ -1469,6 +1884,7 @@ document.addEventListener('focusout',e=>{
 
 document.addEventListener('input',e=>{
  if(e.target.id==='decInput'){decomposeState.text=e.target.value;return}
+
  const idx=e.target.dataset?.idx
  if(idx!==undefined&&decomposeState.items[idx]){
   const it=decomposeState.items[idx]
@@ -1479,6 +1895,7 @@ document.addEventListener('input',e=>{
 })
 
 document.addEventListener('change',e=>{
+
  if(e.target.classList.contains('dec-lv-select')){
   const idx=Number(e.target.dataset.idx)
   if(decomposeState.items[idx]){
@@ -1523,10 +1940,14 @@ window.chrome.webview.addEventListener('message',e=>{
    taskList=Array.isArray(m.tasks)?m.tasks.map(normalizeTask):[]
    taskDir=m.taskDir||''
    taskDirDefault=m.taskDirDefault!==false
-   if(m.state)data=normalizeData(JSON.parse(m.state))
-   else data=normalizeData()
+   if(m.state)data=ensureV05Data(normalizeData(JSON.parse(m.state)))
+   else data=ensureV05Data(normalizeData())
    if(live()){live().paused=true;toast('上次任务已暂停，可继续计时或结束记录')}
-   verify=m.verify;draw();break
+   verify=m.verify;draw()
+   startPartnerSyncLoop()
+   if(!verify&&partnerActive())triggerPartnerSync(false)
+   if(!verify&&!data.prefs.onboardingDone)requestAnimationFrame(()=>openOnboardingModal(1))
+   break
   case 'tasks':
    taskList=Array.isArray(m.tasks)?m.tasks.map(normalizeTask):[]
    if(m.dir)taskDir=m.dir
@@ -1606,6 +2027,7 @@ window.chrome.webview.addEventListener('message',e=>{
    }
    break
   case 'vision':answer(m);break
+
   case 'disk':toast('本机保存失败，请检查磁盘空间');break
   case 'tick':onTick(m);break
  }
@@ -1614,11 +2036,13 @@ window.chrome.webview.addEventListener('message',e=>{
 window.check=name=>{
  if(!verify)return 'denied'
  if(name==='home'){
+  if(modal.open)modal.close()
   models=['qwen3.5:2b-q4_K_M','qwen9b-vl:latest'];data.model=models[0]
   keys={siliconflow:{hasKey:true,mask:'sk-a••••9f2c'},aliyun:{hasKey:false,mask:''},deepseek:{hasKey:false,mask:''},custom:{hasKey:false,mask:''}}
-  data.engine='local';railManual=null;criteriaOpen=false;draw()
+  data.engine='local';data.prefs.onboardingDone=true;data.partner.enabled=false;railManual=null;criteriaOpen=false;draw()
  }
  if(name==='tasks'){
+  if(modal.open)modal.close()
   taskFilter='all';navigate('tasks')
  }
  if(name==='tasks_decompose'){
@@ -1674,7 +2098,47 @@ window.check=name=>{
   testState={pending:false,ok:true,message:'云端直连连接正常 · 样图判为「相关」· 活动「阅读访谈笔记」· 耗时 701 ms'}
   navigate('settings')
  }
+ if(name==='onboarding'){
+  if(modal.open)modal.close()
+  data.partner.enabled=false
+  obState={open:true,step:1,mode:'choose',code:'',pass:'',myNick:'',busy:false,error:'',preview:null}
+  navigate('home')
+  openOnboardingModal(1)
+ }
+ if(name==='manual'){
+  if(modal.open)modal.close()
+  openManualModal('notes')
+ }
+ if(name==='partner'){
+  if(modal.open)modal.close()
+  if(!_checkBaseRows)_checkBaseRows=data.rows.slice()
+  const base=nowDay,todayIso=bjDate(Date.now())
+  data.prefs.onboardingDone=true
+  data.partner=partnerV2.pair('demo','local',base-D)
+
+  const mkRow=(id,title,h,m,mins,act,note,offline=false)=>{
+   const st=base+h*3600000+m*60000,en=st+mins*60000
+   const r=startRow(title,mins*60000,st,'')
+   r.id=id;r.end=en;r.last=en;r.spans=[[st,en,'work']];r.result='已完成';r.note=note;r.offline=offline
+   if(act)r.segments=[{start:st+60000,end:en-60000,level:'related',activity:act,hits:3}]
+   return r
+  }
+  data.rows=[
+   mkRow('p_my_1','精读 2 篇眼动追踪核心文献',9,15,45,'Zotero 标注实验方法与关键指标','提炼出注视时长与扫视幅度的对比表格',false),
+   mkRow('p_my_2','复核 Paper3 方法小节骨架',14,20,35,'Word 起草被试与实验流程段落','完成了 3 个小标题和仪器参数核对',false),
+   mkRow('p_my_3','图书馆精读眼动教材第 3 章',16,30,45,'','手写整理了 4 条容易混淆的统计前提',true)
+  ]
+  data.rows.forEach(r=>partnerV2.track(data.partner,r))
+  partnerV2.reconcile(data.partner,data.rows,Date.now())
+  data.partner.queue={}
+  partnerState={last:Date.now(),snapshot:{me:{nickname:'阿林',days:{}},peer:{nickname:'小满',days:{[todayIso]:{published:true,count:3,minutes:135,titles:[],message:'已完成阅读'}}}}}
+
+  navigate('partner')
+ }
  if(name==='compact'){
+  if(modal.open)modal.close()
+  if(_checkBaseRows){data.rows=_checkBaseRows.slice();_checkBaseRows=null}
+  data.partner.enabled=false;data.prefs.onboardingDone=true;partnerState.snapshot=null
   data.engine='local';testState=null;railManual=null;criteriaOpen=false;navigate('home')
   function ensure(x){if(!x)throw Error('workflow')}
   handle('again',{dataset:{id:data.rows[0].id}});begin()

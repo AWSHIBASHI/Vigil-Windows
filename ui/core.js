@@ -6,7 +6,19 @@ const DEFAULT_PRESETS=[
  {id:'p2',task:'撰写论文 / 报告',plan:45,criteria:'完成当前小节初稿'},
  {id:'p3',task:'整理实验与数据',plan:25,criteria:''}
 ]
-const DEFAULT_PREFS={quietEnd:true,level2Card:true,level2Sound:false,awayPromptMin:5,taskDir:''}
+const DEFAULT_PREFS={quietEnd:true,level2Card:true,level2Sound:false,awayPromptMin:5,taskDir:'',onboardingDone:false}
+const DEFAULT_PARTNER={
+ enabled:false,
+ role:'host',
+ roomId:'',
+ relayUrl:'',
+ myNickname:'我',
+ partnerNickname:'TA',
+ useSystemProxy:true,
+ weeklyHoursTarget:15,
+ weeklyDaysTarget:5,
+ restAllowancePerWeek:2
+}
 const TASK_LEVEL_LABELS={goal:'长期目标',milestone:'阶段子任务',action:'具体行动'}
 const TASK_STATUS_LABELS={planning:'规划中','in-progress':'进行中',paused:'搁置',done:'已完成'}
 function day(t){return new Date(t).setHours(0,0,0,0)}
@@ -23,7 +35,7 @@ function startRow(task,plan,t,criteria='',meta=null){
   id:String(t),task,plan,criteria:String(criteria||'').trim(),start:t,last:t,paused:false,
   spans:[],events:[],apps:{},segments:[],note:'',result:'',includeIdle:true,over:false,
   taskId:String(m.taskId||''),warmupMin:Math.max(0,Number(m.warmupMin)||0),warmupNotified:false,
-  taskLogged:false,taskLoggedMin:0
+  taskLogged:false,taskLoggedMin:0,privateOnly:Boolean(m.privateOnly),offline:Boolean(m.offline)
  }
 }
 function advance(r,t,idle,appName=''){
@@ -332,9 +344,49 @@ function normalizeData(raw){
    }))
   :DEFAULT_PRESETS.map(x=>({...x}))
  const p=d.prefs&&typeof d.prefs==='object'?d.prefs:{}
+ const rows=Array.isArray(d.rows)
+  ?d.rows.filter(r=>r&&typeof r==='object').map(r=>({...r,privateOnly:Boolean(r.privateOnly),offline:Boolean(r.offline)}))
+  :[]
+ const hasRows=rows.length>0
+ const onboardingDone=typeof p.onboardingDone==='boolean'?p.onboardingDone:hasRows
+ const pt=d.partner&&typeof d.partner==='object'?d.partner:{}
+ const rawRest=pt.restAllowancePerWeek
+ const restAllowancePerWeek=(rawRest!==undefined&&rawRest!==null&&rawRest!==''&&Number.isFinite(Number(rawRest)))
+  ?Math.max(0,Math.min(6,Math.round(Number(rawRest))))
+  :DEFAULT_PARTNER.restAllowancePerWeek
+ const partner={
+  enabled:false,
+  ...(pt.enabled||pt.legacy?{legacy:true}:{}),
+  role:pt.role==='guest'?'guest':'host',
+  roomId:typeof pt.roomId==='string'?pt.roomId.trim().slice(0,64):'',
+  relayUrl:typeof pt.relayUrl==='string'?pt.relayUrl.trim().replace(/\/+$/,'').slice(0,240):'',
+  myNickname:(typeof pt.myNickname==='string'?pt.myNickname.trim().slice(0,24):'')||DEFAULT_PARTNER.myNickname,
+  partnerNickname:(typeof pt.partnerNickname==='string'?pt.partnerNickname.trim().slice(0,24):'')||DEFAULT_PARTNER.partnerNickname,
+  useSystemProxy:pt.useSystemProxy!==false,
+  weeklyHoursTarget:Math.max(1,Math.min(100,Number(pt.weeklyHoursTarget)||DEFAULT_PARTNER.weeklyHoursTarget)),
+  weeklyDaysTarget:Math.max(1,Math.min(7,Math.round(Number(pt.weeklyDaysTarget)||DEFAULT_PARTNER.weeklyDaysTarget))),
+  restAllowancePerWeek
+ }
+ const dayDigests={}
+ if(d.dayDigests&&typeof d.dayDigests==='object'&&!Array.isArray(d.dayDigests)){
+  for(const [k,v] of Object.entries(d.dayDigests)){
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(k))continue
+   const s=typeof v==='string'?v.trim().slice(0,600):''
+   if(s)dayDigests[k]=s
+  }
+ }
+ const restDays={}
+ if(d.restDays&&typeof d.restDays==='object'&&!Array.isArray(d.restDays)){
+  for(const [k,v] of Object.entries(d.restDays)){
+   if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&v)restDays[k]=true
+  }
+ }
+ const live=d.live&&typeof d.live==='object'
+  ?{...d.live,privateOnly:Boolean(d.live.privateOnly),offline:Boolean(d.live.offline)}
+  :null
  return {
-  rows:Array.isArray(d.rows)?d.rows:[],
-  live:d.live||null,
+  rows,
+  live,
   model:typeof d.model==='string'?d.model:'',
   island:d.island!==false,
   engine:d.engine==='cloud'?'cloud':'local',
@@ -351,8 +403,14 @@ function normalizeData(raw){
    level2Card:p.level2Card!==false,
    level2Sound:Boolean(p.level2Sound),
    awayPromptMin:Math.max(1,Math.min(60,Number(p.awayPromptMin)||5)),
-   taskDir:typeof p.taskDir==='string'?p.taskDir:''
-  }
+   taskDir:typeof p.taskDir==='string'?p.taskDir:'',
+   onboardingDone
+  },
+  partner:pt.protocol===2&&Number.isSafeInteger(pt.pairedAt)&&pt.pairedAt>0&&pt.username&&pt.server
+   ?{...partnerV2.pair(pt.username,pt.server,pt.pairedAt),...pt,enabled:pt.enabled===true&&!pt.leaving}
+   :partner,
+  dayDigests,
+  restDays
  }
 }
 function normalizeTaskStatus(raw){
@@ -612,11 +670,239 @@ function engineBadge(data,localModels,keys,presets){
   ?{ready:true,text:'本地 · '+shortModelName(data.model),short:shortModelName(data.model)}
   :{ready:false,text:'本地未就绪',short:'未检测到本地模型'}
 }
+function isoFromDayMs(ms){
+ const t=typeof ms==='number'&&Number.isFinite(ms)?ms:Date.now()
+ return todayIsoString(day(t))
+}
+const bjDate=ms=>new Date(ms+28800000).toISOString().slice(0,10)
+const bjStart=date=>Date.parse(date+'T00:00:00+08:00')
+function safeSharedText(value,max=120){
+ if(typeof value!=='string'||value.length>max||/[\x00-\x1f\x7f-\x9f\\]|[a-z]:\/|(?:^|\s)\/[^/]+\/|file:|sk-|bearer\s|api[-_ ]?key|-----BEGIN|[a-z0-9_-]{32,}|(?:password|token|密钥|密码)\s*[:=：]/i.test(value))return ''
+ return value.trim()
+}
+// Offline rows use an estimated time of day. Enrollment still requires the row to have
+// been manually logged after pairing and the chosen Beijing date to be in scope.
+function afterPair(r,pairedAt){
+ if(!Number.isFinite(r.start)||!Number.isSafeInteger(pairedAt)||pairedAt<=0)return false
+ if(r.offline===true&&Number.isFinite(r.recordedAt))return r.recordedAt>=pairedAt&&r.start>=bjStart(bjDate(pairedAt))
+ return r.start>=pairedAt
+}
+function visibleParts(rows,date,pairedAt){
+ const from=bjStart(date),to=from+D
+ const parts=[]
+ if(!Number.isSafeInteger(pairedAt)||pairedAt<=0||!Number.isFinite(from))return parts
+ for(const r of rows){
+  if(r.privateOnly!==false||!Number.isFinite(r.end)||!afterPair(r,pairedAt)||r.start>=to||r.end<=from)continue
+  const {spent}=stats(r,from,to)
+  if(Number.isFinite(spent)&&spent>=30000)parts.push({id:r.id,title:safeSharedText(r.task,90),minutes:Math.round(spent/60000)})
+ }
+ return parts
+}
+function buildPartnerDayPayload(rows,date,pairedAt,card={}){
+ const parts=card.hidden?[]:visibleParts(rows,date,pairedAt)
+ const count=parts.length,minutes=parts.reduce((sum,x)=>sum+x.minutes,0)
+ const published=count>0&&card.published===true
+ const selected=published&&Array.isArray(card.titles)?card.titles:[]
+ const titles=[...new Set(parts.map(x=>x.title).filter(t=>t&&selected.includes(t)))].slice(0,3)
+ return {count,minutes,published,titles,message:published?safeSharedText(card.message):'',restDay:!card.hidden&&!count&&card.restDay===true}
+}
+
+function partnerRequestId(){
+ return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
+}
+const partnerV2=(()=>{
+ const kinds=['很棒','辛苦啦','明天继续']
+ const pair=(username,server,pairedAt)=>({protocol:2,username,server,pairedAt,enabled:true,presence:false,tracked:{},cards:{},queue:{},responses:{}})
+ const relevant=(p,rows)=>rows.filter(r=>Object.hasOwn(p.tracked,r.id))
+ const track=(p,r)=>{if(p.enabled&&afterPair(r,p.pairedAt))p.tracked[r.id]=(p.tracked[r.id]||0)+1}
+ const presence=(p,r)=>p.enabled&&p.presence===true&&r?.privateOnly===false&&r.start>=p.pairedAt&&Object.hasOwn(p.tracked,r.id)?(r.paused?'paused':'running'):''
+ const day=(p,rows,date)=>buildPartnerDayPayload(relevant(p,rows),date,p.pairedAt,p.cards[date])
+ const choices=(p,rows,date)=>[...new Set(visibleParts(relevant(p,rows),date,p.pairedAt).map(x=>x.title).filter(Boolean))]
+ function change(p,date,patch,withdraw=false){
+  p.cards[date]={...p.cards[date],...patch}
+  p.queue[date]={requestId:partnerRequestId(),withdraw:withdraw||!!p.queue[date]?.withdraw}
+ }
+ function reconcile(p,rows,now){
+  if(!p.enabled)return
+  const first=bjDate(now-29*D),today=bjDate(now)
+  for(const map of [p.cards,p.queue,p.responses]){
+   for(const date of Object.keys(map))if(date<first||date>today)delete map[date]
+  }
+  const tracked=relevant(p,rows).filter(r=>r.end>bjStart(first))
+  for(let i=0;i<30;i++){
+   const date=bjDate(now-i*D)
+   if(date<bjDate(p.pairedAt))break
+   const card=p.cards[date]||{}
+   const parts=visibleParts(tracked,date,p.pairedAt)
+   const sources=parts.map(x=>JSON.stringify([x.id,p.tracked[x.id],x.minutes])).sort()
+   const old=card.sources||[]
+   if(JSON.stringify(old)===JSON.stringify(sources))continue
+   const retract=old.some(key=>!sources.includes(key))
+   const next={sources}
+   if(parts.length)next.restDay=false
+   if(retract)Object.assign(next,{published:!!parts.length&&card.published===true,message:'',titles:[]})
+   if(card.hidden)card.sources=sources
+   else change(p,date,next,retract||!!card.restDay)
+  }
+ }
+ function snapshot(raw,now){
+  if(!Number.isSafeInteger(raw?.pairedAt)||raw.pairedAt<=0)throw Error('配对信息无效')
+  function member(m){
+   const days={}
+   for(const [date,d] of Object.entries(m.days)){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<bjDate(now-29*D)||date>bjDate(now))continue
+    if(![d.revision,d.minutes,d.count].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('日报格式无效')
+    const published=d.published===true&&d.count>0
+    days[date]={revision:d.revision,count:d.count,minutes:d.minutes,published,restDay:d.restDay===true&&!d.count,
+     titles:published&&Array.isArray(d.titles)?d.titles.slice(0,3).map(t=>safeSharedText(t,90)).filter(Boolean):[],
+     message:published?safeSharedText(d.message):'',
+     reaction:published&&kinds.includes(d.reaction?.kind)?{kind:d.reaction.kind,message:safeSharedText(d.reaction.message)}:null}
+   }
+   return {nickname:safeSharedText(m.nickname,24),days,presence:['running','paused'].includes(m.presence)?m.presence:''}
+  }
+  return {me:member(raw.me),peer:member(raw.peer),pairedAt:raw.pairedAt}
+ }
+ return {pair,track,presence,day,change,reconcile,snapshot,kinds,choices}
+})()
+function normalizeWeekDaysInput(input){
+ if(Array.isArray(input)){
+  return input.filter(x=>x&&typeof x==='object').map((x,idx)=>({
+   date:typeof x.date==='string'?x.date.trim():String(idx),
+   totalMinutes:Math.max(0,Number(x.totalMinutes)||0),
+   segmentsCount:Math.max(0,Number(x.segmentsCount)||0),
+   restDay:Boolean(x.restDay)
+  }))
+ }
+ if(input&&typeof input==='object'){
+  return Object.entries(input).map(([k,v])=>({
+   date:String((v&&v.date)||k).trim(),
+   totalMinutes:Math.max(0,Number(v&&v.totalMinutes)||0),
+   segmentsCount:Math.max(0,Number(v&&v.segmentsCount)||0),
+   restDay:Boolean(v&&v.restDay)
+  })).sort((a,b)=>a.date.localeCompare(b.date))
+ }
+ return []
+}
+function computeSharedMilestone(myWeekDays,partnerWeekDays,opts){
+ const o=opts&&typeof opts==='object'?opts:{}
+ const targetHours=Math.max(1,Number(o.weeklyHoursTarget)||DEFAULT_PARTNER.weeklyHoursTarget)
+ const targetDays=Math.max(1,Math.min(7,Math.round(Number(o.weeklyDaysTarget)||DEFAULT_PARTNER.weeklyDaysTarget)))
+ const rawAllow=o.restAllowancePerWeek
+ const restAllowancePerWeek=(rawAllow!==undefined&&rawAllow!==null&&rawAllow!==''&&Number.isFinite(Number(rawAllow)))
+  ?Math.max(0,Math.min(6,Math.round(Number(rawAllow))))
+  :DEFAULT_PARTNER.restAllowancePerWeek
+ const myList=normalizeWeekDaysInput(myWeekDays)
+ const partnerList=normalizeWeekDaysInput(partnerWeekDays)
+ const isActive=d=>Boolean(d&&(d.totalMinutes>=5||d.segmentsCount>0))
+ let myTotalMin=0,partnerTotalMin=0,myActiveDays=0,partnerActiveDays=0
+ for(const d of myList){myTotalMin+=d.totalMinutes;if(isActive(d))myActiveDays++}
+ for(const d of partnerList){partnerTotalMin+=d.totalMinutes;if(isActive(d))partnerActiveDays++}
+ const combinedMin=myTotalMin+partnerTotalMin
+ const combinedHours=Math.round((combinedMin/60)*10)/10
+ const hoursPct=Math.max(0,Math.min(100,Math.round((combinedMin/(targetHours*60))*100)))
+ const myByDate=new Map(myList.map(d=>[d.date,d]))
+ const partnerByDate=new Map(partnerList.map(d=>[d.date,d]))
+ const allDates=[...new Set([...myList.map(d=>d.date),...partnerList.map(d=>d.date)])].sort((a,b)=>a.localeCompare(b))
+ const timeline=allDates.map(date=>{
+  const m=myByDate.get(date)||null
+  const p=partnerByDate.get(date)||null
+  return {date,myActive:isActive(m),partnerActive:isActive(p),restDay:Boolean((m&&m.restDay)||(p&&p.restDay))}
+ })
+ let startIdx=timeline.length-1
+ if(startIdx>=0&&!timeline[startIdx].myActive&&!timeline[startIdx].partnerActive){
+  startIdx--
+ }
+ let sharedStreakDays=0,restDaysProtected=0,pendingRest=0
+ for(let i=startIdx;i>=0;i--){
+  const item=timeline[i]
+  if(item.myActive&&item.partnerActive){
+   if(pendingRest>0){restDaysProtected+=pendingRest;pendingRest=0}
+   sharedStreakDays++
+  }else{
+   if(restDaysProtected+pendingRest<restAllowancePerWeek){
+    pendingRest++
+   }else{
+    break
+   }
+  }
+ }
+ return {
+  combinedHours,
+  targetHours,
+  hoursPct,
+  myTotalMin,
+  partnerTotalMin,
+  myActiveDays,
+  partnerActiveDays,
+  targetDays,
+  sharedStreakDays,
+  restDaysProtected,
+  restAllowancePerWeek
+ }
+}
+function createOfflineRow(opts={}){
+ const o=opts&&typeof opts==='object'?opts:{}
+ const mins=Math.max(1,Math.min(1439,Math.round(Number(o.minutes)||0)||1))
+ const dur=mins*60000
+ const baseMs=typeof o.dateMs==='number'&&Number.isFinite(o.dateMs)?o.dateMs:Date.now()
+ const d0=day(baseMs)
+ const d1=shift(d0,1)
+ const maxEnd=d1-1000
+ let start,end
+ if(d0===day(Date.now())){
+  const now=Math.min(Date.now(),maxEnd)
+  if(now-dur>=d0){
+   end=now
+   start=end-dur
+  }else{
+   start=d0
+   end=d0+dur
+  }
+ }else if(baseMs>d0&&baseMs+dur<=maxEnd){
+  start=baseMs
+  end=baseMs+dur
+ }else{
+  const prefStart=d0+14*3600000
+  if(prefStart+dur<=maxEnd){
+   start=prefStart
+   end=start+dur
+  }else{
+   end=maxEnd
+   start=Math.max(d0,end-dur)
+  }
+ }
+ return {
+  id:'off_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),
+  task:String(o.task||'').trim().slice(0,90)||'离线学习',
+  plan:dur,
+  criteria:String(o.criteria||'').trim().slice(0,120),
+  start,
+  end,
+  last:end,
+  paused:false,
+  spans:[[start,end,'work']],
+  events:[],
+  apps:{},
+  segments:[],
+  note:String(o.note||'').trim().slice(0,240),
+  result:'已完成',
+  includeIdle:true,
+  over:false,
+  taskId:'',
+  warmupMin:0,
+  warmupNotified:false,
+  taskLogged:false,
+  taskLoggedMin:0,
+  offline:true,
+  privateOnly:Boolean(o.privateOnly)
+ }
+}
 if(typeof module!=='undefined')module.exports={
  startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,recordActivity,appBreakdown,
  splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName,
  normalizeTaskStatus,normalizeTaskLevel,normalizeTask,formatMinutes,buildTaskTree,todayIsoString,pickTodayFirstSteps,normalizeDecomposeDraft,
  mergeSemanticSegments,activeTimeWindow,extendSessionPlan,formatDurationHuman,formatRelativeDate,formatDueTag,formatOvertimeLabel,
+ isoFromDayMs,partnerV2,buildPartnerDayPayload,computeSharedMilestone,createOfflineRow,
  TASK_LEVEL_LABELS,TASK_STATUS_LABELS,
- DEFAULT_CLOUD,DEFAULT_PRESETS,DEFAULT_PREFS
+ DEFAULT_CLOUD,DEFAULT_PRESETS,DEFAULT_PREFS,DEFAULT_PARTNER
 }

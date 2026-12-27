@@ -1,0 +1,27 @@
+#vault-ui{width:min(630px,94vw);max-height:91vh;padding:0;text-align:left;color:var(--ink-primary);background:#fff}
+#vault-ui .vc-top{padding:20px 24px 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border-subtle);font-size:12px}
+#vault-ui .vc-top b{font-size:19px}
+#vault-ui .vc-body{overflow:auto;min-height:0;padding:18px 24px 22px;user-select:text}
+#vault-ui .vc-line{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin-top:15px}
+#vault-ui button{border-radius:9px;padding:8px 13px;font-size:13px;font-weight:550;background:var(--surface-rail);color:var(--accent);border:1px solid transparent;cursor:pointer;line-height:1.45}
+#vault-ui button.primary{background:var(--accent);color:#fff}
+#vault-ui button.danger{color:var(--danger);background:var(--danger-soft)}
+#vault-ui button.subtle{background:transparent;padding:5px 7px;font-weight:500}
+#vault-ui button:hover{border-color:var(--border-strong);filter:brightness(.97)}
+#vault-ui button:disabled{cursor:wait;opacity:.6}
+#vault-ui h3{font-size:16px;margin:0 0 5px}
+#vault-ui .vc-summary{padding:16px 18px;border-radius:12px;background:var(--accent-soft)}
+#vault-ui .vc-summary div{font-size:19px;font-weight:650;letter-spacing:.2px}
+#vault-ui .vc-summary p{color:var(--accent);margin:4px 0}
+#vault-ui hr{border:0;border-top:1px solid var(--border-subtle);margin:18px 0}
+#vault-ui input:not([type=checkbox]),#vault-ui select{display:block;padding:9px 11px;width:100%;margin-top:5px;font-size:14px;background:#fff;user-select:text}
+#vault-ui input[type=checkbox]{width:16px;height:16px;padding:0;vertical-align:middle;margin-right:6px;accent-color:var(--accent)}
+#vault-ui .vc-files{max-height:116px;overflow:auto;border:1px solid var(--border-strong);border-radius:8px;padding:5px 10px;margin:10px 0}
+#vault-ui .vc-files label{font-weight:400;margin:5px 0}
+#vault-ui .vc-key{padding:12px 10px;background:#eef4f1;font:15px Consolas,monospace;user-select:all;display:block;white-space:normal;overflow-wrap:anywhere;margin:10px 0}
+#vault-ui .vc-alert{padding:10px 16px;background:var(--warm-soft);color:#85471b;margin-top:12px;font-size:13px;border-radius:9px}
+#vault-ui .vc-alert:empty{display:none}
+#vault-ui [hidden]{display:none}
+#vault-ui .vc-note{font-size:12px;line-height:1.6;color:var(--ink-secondary)}
+#vault-ui .vc-busy{padding:10px 24px;color:var(--accent);font-size:13px;background:var(--surface-rail)}
+#vault-ui button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

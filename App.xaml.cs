@@ -141,13 +141,65 @@ public partial class App : Application {
             var draft=VisionEngine.ParseDecomposeDraft(fenced);
             Assert(draft.Count==2&&draft[0].Level=="goal"&&draft[1].ParentTempId=="g1"&&draft[1].FirstStep=="打开PDF读前两段","ParseDecomposeDraft fenced JSON");
 
+            // 5) v0.5 PartnerSync 加密邀请口令、鉴权哈希与 SecretStore 伴侣密钥自检
+            var testRoomId=PartnerSync.NewRoomId();
+            var testRoomSecret=PartnerSync.NewRoomSecret();
+            var testApiKey="sk-partner-secret-9876543210xyz";
+            Assert(testRoomId.StartsWith("r_")&&testRoomId.Length==14,"NewRoomId format");
+            Assert(testRoomSecret.Length==64&&testRoomSecret.All(c=>(c>='0'&&c<='9')||(c>='a'&&c<='f')),"NewRoomSecret 64-char lower hex");
+
+            var inviteIn=new InvitePayload(
+                1,
+                "https://vigil-relay.example.workers.dev/",
+                testRoomId,
+                testRoomSecret,
+                "小林",
+                "阿梨",
+                true,
+                "siliconflow",
+                "Qwen/Qwen3-VL-8B-Instruct",
+                "",
+                true,
+                testApiKey);
+            var inviteCode=PartnerSync.CreateInvite(inviteIn,"4829");
+            Assert(inviteCode.StartsWith(PartnerSync.InvitePrefix)&&!inviteCode.Contains(testApiKey)&&!inviteCode.Contains(testRoomSecret),"Invite ciphertext must not leak plaintext API key or roomSecret");
+
+            var inviteOut=PartnerSync.DecryptInvite(inviteCode[..12]+"\n "+inviteCode[12..],"4829");
+            Assert(inviteOut.RoomId==testRoomId
+                &&inviteOut.RoomSecret==testRoomSecret
+                &&inviteOut.RelayUrl=="https://vigil-relay.example.workers.dev"
+                &&inviteOut.HostNickname=="小林"
+                &&inviteOut.GuestNickname=="阿梨"
+                &&inviteOut.IncludeCloud
+                &&inviteOut.CloudProvider=="siliconflow"
+                &&inviteOut.CloudModel=="Qwen/Qwen3-VL-8B-Instruct"
+                &&inviteOut.CloudDirectDomestic
+                &&inviteOut.CloudApiKey==testApiKey,"DecryptInvite roundtrip with correct passphrase");
+
+            bool wrongPassBlocked=false;
+            try{PartnerSync.DecryptInvite(inviteCode,"9999");}
+            catch(InvalidDataException ex){wrongPassBlocked=ex.Message.Contains("暗号不正确");}
+            Assert(wrongPassBlocked,"DecryptInvite rejects wrong passphrase");
+
+            var auth1=PartnerSync.ComputeRoomAuth(testRoomId,testRoomSecret);
+            var auth2=PartnerSync.ComputeRoomAuth(testRoomId,testRoomSecret);
+            Assert(auth1.Length==64&&auth1==auth2&&auth1.All(c=>(c>='0'&&c<='9')||(c>='a'&&c<='f')),"ComputeRoomAuth deterministic 64-char lower hex");
+
+            s1.Set("partner_room_secret",testRoomSecret);
+            var rawPartnerBytes=File.ReadAllBytes(Path.Combine(tmpDir,"secrets.dat"));
+            Assert(!System.Text.Encoding.UTF8.GetString(rawPartnerBytes).Contains(testRoomSecret),"partner_room_secret encrypted on disk");
+            var s3=new SecretStore(tmpDir,persist:true);
+            Assert(s3.Get("partner_room_secret")==testRoomSecret,"SecretStore partner_room_secret DPAPI roundtrip");
+            s3.Set("partner_room_secret","");
+            Assert(!s3.Has("partner_room_secret"),"SecretStore clear partner_room_secret");
+
             File.WriteAllText("self-test.txt",$"PASS {passed}/{passed}");
         } finally {
             try{Directory.Delete(tmpDir,true);}catch{}
         }
     }
 }
-class Shell:Window {
+partial class Shell:Window {
     const string RunKeyPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunValueName="VigilCompanionDev";
     readonly bool verify;
@@ -163,18 +215,20 @@ class Shell:Window {
     readonly EventWaitHandle? reveal;
     bool ready,active,locked,quitting;
     string[] models=Array.Empty<string>();
-    CancellationTokenSource? request,reflection,testing,decomposing;
+    CancellationTokenSource? request,reflection,testing,decomposing,summarizing,partnerTesting,partnerSyncing;
     string? permit;
     DateTime lastTick=DateTime.UtcNow;
     static Stream Resource(string name)=>Assembly.GetExecutingAssembly().GetManifestResourceStream("Vigil."+name)!;
     static string Asset(string name){using var s=new StreamReader(Resource("ui."+name));return s.ReadToEnd();}
     public Shell(bool check,bool startTray=false){
         verify=check;
-        folder=verify?Path.GetFullPath("artifacts"):Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VigilCompanionDev");
+        var root=verify?Path.GetFullPath("artifacts"):Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VigilCompanionDev");
+        folder=verify?root:CloudProfiles.Resolve(root);
         Directory.CreateDirectory(folder);db=Path.Combine(folder,"sessions.json");
         secrets=new SecretStore(folder,persist:!verify);
         diag=new DiagLog(folder,persist:!verify);
         tasks=new TaskStore(Path.Combine(folder,"Tasks"));
+        if(!verify)cloud=new CloudWorkspace(root,folder,secrets,Environment.GetEnvironmentVariable("VIGIL_SYNC_URL")??"http://127.0.0.1:5189");
         if(verify)tasks.SeedVerifySamples();
         Title="Vigil Dev  ·  开发版";Width=Math.Min(1140,SystemParameters.WorkArea.Width);Height=Math.Min(790,SystemParameters.WorkArea.Height);
         MinWidth=880;MinHeight=612;WindowStartupLocation=WindowStartupLocation.CenterScreen;
@@ -193,7 +247,7 @@ class Shell:Window {
         Loaded+=async(_,_)=>{try{await Init();}catch(Exception ex){Fail(ex);}};
         Closing+=(_,e)=>{
             if(active&&!quitting&&!verify){e.Cancel=true;Hide();tray.ShowBalloonTip(2200,"Vigil Dev 正在计时","双击托盘图标返回，右键可结束或退出。",Forms.ToolTipIcon.Info);return;}
-            ready=false;StopVision();reflection?.Cancel();testing?.Cancel();decomposing?.Cancel();pulse.Stop();SystemEvents.SessionSwitch-=Session;
+            ready=false;StopVision();reflection?.Cancel();testing?.Cancel();decomposing?.Cancel();summarizing?.Cancel();partnerTesting?.Cancel();partnerSyncing?.Cancel();pulse.Stop();SystemEvents.SessionSwitch-=Session;
             tray.Dispose();island.Close();web.Dispose();reveal?.Dispose();
         };
         SystemEvents.SessionSwitch+=Session;
@@ -260,6 +314,7 @@ class Shell:Window {
         pulse.Tick+=(_,_)=>{
             if(reveal?.WaitOne(0)==true)Open();
             if(!ready)return;
+            ScheduleCloudCheck();
             var now=DateTime.UtcNow;
             if((now-lastTick).TotalSeconds>12){StopVision();Send(new{type="lock"});}
             lastTick=now;
@@ -274,7 +329,9 @@ class Shell:Window {
             }
             Send(new{type="tick",idle=LocalVision.Idle(),self=isSelf,locked,app=appName});
         };
-        var html=Asset("index.html").Replace("/*STYLE*/",Asset("style.css")).Replace("/*CORE*/",Asset("core.js")).Replace("/*APP*/",Asset("app.js"));
+        var html=Asset("index.html").Replace("/*STYLE*/",Asset("style.css")+"\n"+Asset("cloud.css"))
+            .Replace("/*CORE*/",Asset("core.js")).Replace("/*CLOUD*/",Asset("cloud.js"))
+            .Replace("/*PARTNER*/",Asset("partner-v2.js")).Replace("/*APP*/",Asset("app.js"));
         c.NavigateToString(html);
     }
     async Task Handle(string json){
@@ -288,10 +345,20 @@ class Shell:Window {
             if(v.ValueKind==JsonValueKind.String&&int.TryParse(v.GetString(),out var n2))return n2;
             return fb;
         }
+        static bool OptB(JsonElement el,string k,bool fb=false){
+            if(!el.TryGetProperty(k,out var v))return fb;
+            if(v.ValueKind==JsonValueKind.True)return true;
+            if(v.ValueKind==JsonValueKind.False)return false;
+            return fb;
+        }
         void SendTasks(string? savedId=null,int? batchCount=null){
             Send(new{type="tasks",dir=tasks.DirectoryPath,isDefault=tasks.IsDefaultDirectory,tasks=tasks.LoadAll(),savedId,batchCount});
         }
+        // Old v1 invites could contain AI credentials. Only v2 goes on the wire.
+        if(S("type").StartsWith("partner",StringComparison.Ordinal))return;
         switch(S("type")){
+            case "cloudCommand":
+                await HandleCloud(d);break;
             case "init":
                 ready=true;
                 var state=File.Exists(db)&&!verify?File.ReadAllText(db):"";
@@ -305,6 +372,7 @@ class Shell:Window {
                         }
                     }
                 }
+                Send(new{type="cloudState",state=cloud?.State});
                 Send(new{type="init",state,verify,presets=PresetsPayload(),keys=secrets.Summaries(VisionEngine.ProviderIds),autoStart=verify?false:GetAutoStart(),tasks=tasks.LoadAll(),taskDir=tasks.DirectoryPath,taskDirDefault=tasks.IsDefaultDirectory});
                 pulse.Start();
                 if(verify)_=Verify();
@@ -563,6 +631,258 @@ class Shell:Window {
                     }
                 }
                 break;
+            case "partnerCreateInvite":
+                try{
+                    var relayUrl=OptS(d,"relayUrl");
+                    var hostNick=OptS(d,"hostNickname","我");
+                    var guestNick=OptS(d,"guestNickname","TA");
+                    var pass=OptS(d,"passphrase");
+                    bool incCloud=OptB(d,"includeCloud",false);
+                    var cProvider=OptS(d,"cloudProvider","siliconflow");
+                    var cModel=OptS(d,"cloudModel");
+                    var cCustomUrl=OptS(d,"cloudCustomUrl");
+                    bool cDirect=OptB(d,"cloudDirectDomestic",true);
+
+                    var roomId=OptS(d,"roomId");
+                    var roomSecret=secrets.Get("partner_room_secret");
+                    if(string.IsNullOrWhiteSpace(roomId)||string.IsNullOrWhiteSpace(roomSecret)){
+                        roomId=PartnerSync.NewRoomId();
+                        roomSecret=PartnerSync.NewRoomSecret();
+                        secrets.Set("partner_room_secret",roomSecret);
+                    }
+
+                    var cloudKey="";
+                    if(incCloud){
+                        cloudKey=secrets.Get(cProvider);
+                        if(string.IsNullOrWhiteSpace(cloudKey))
+                            throw new InvalidOperationException("当前所选云端服务尚未保存 API Key，请先配置或取消勾选同步云端 AI");
+                    }
+
+                    var payload=new InvitePayload(1,relayUrl,roomId,roomSecret,hostNick,guestNick,incCloud,cProvider,cModel,cCustomUrl,cDirect,cloudKey);
+                    var code=PartnerSync.CreateInvite(payload,pass);
+                    Send(new{type="partnerInviteCreated",ok=true,code,roomId,error=""});
+                }catch(Exception ex){
+                    Send(new{type="partnerInviteCreated",ok=false,code="",roomId="",error=ex.Message});
+                }
+                break;
+            case "partnerPreviewInvite":
+                try{
+                    var inv=PartnerSync.DecryptInvite(OptS(d,"code"),OptS(d,"passphrase"));
+                    Send(new{
+                        type="partnerInvitePreview",
+                        ok=true,
+                        preview=new{
+                            relayUrl=inv.RelayUrl,
+                            roomId=inv.RoomId,
+                            hostNickname=inv.HostNickname,
+                            guestNickname=inv.GuestNickname,
+                            includeCloud=inv.IncludeCloud&&!string.IsNullOrWhiteSpace(inv.CloudApiKey),
+                            cloudProvider=inv.CloudProvider,
+                            cloudModel=inv.CloudModel
+                        },
+                        error=""
+                    });
+                }catch(Exception ex){
+                    Send(new{type="partnerInvitePreview",ok=false,preview=(object?)null,error=ex.Message});
+                }
+                break;
+            case "partnerAcceptInvite":
+                try{
+                    var inv=PartnerSync.DecryptInvite(OptS(d,"code"),OptS(d,"passphrase"));
+                    secrets.Set("partner_room_secret",inv.RoomSecret);
+                    object? cloudPatch=null;
+                    if(inv.IncludeCloud&&!string.IsNullOrWhiteSpace(inv.CloudProvider)&&!string.IsNullOrWhiteSpace(inv.CloudApiKey)){
+                        secrets.Set(inv.CloudProvider,inv.CloudApiKey);
+                        cloudPatch=new{
+                            engine="cloud",
+                            provider=inv.CloudProvider,
+                            cloudModel=inv.CloudModel,
+                            customUrl=inv.CloudCustomUrl,
+                            directDomestic=inv.CloudDirectDomestic
+                        };
+                    }
+                    var myNick=OptS(d,"myNickname");
+                    if(string.IsNullOrWhiteSpace(myNick))myNick=string.IsNullOrWhiteSpace(inv.GuestNickname)?"我":inv.GuestNickname;
+                    var partnerNick=string.IsNullOrWhiteSpace(inv.HostNickname)?"TA":inv.HostNickname;
+                    bool useSysProxy=OptB(d,"useSystemProxy",true);
+
+                    Send(new{
+                        type="partnerPaired",
+                        ok=true,
+                        partner=new{
+                            enabled=true,
+                            role="guest",
+                            roomId=inv.RoomId,
+                            relayUrl=inv.RelayUrl,
+                            myNickname=myNick,
+                            partnerNickname=partnerNick,
+                            useSystemProxy=useSysProxy
+                        },
+                        keys=secrets.Summaries(VisionEngine.ProviderIds),
+                        cloudPatch,
+                        error=""
+                    });
+                }catch(Exception ex){
+                    Send(new{type="partnerPaired",ok=false,partner=(object?)null,keys=secrets.Summaries(VisionEngine.ProviderIds),cloudPatch=(object?)null,error=ex.Message});
+                }
+                break;
+            case "partnerUnpair":
+                secrets.Set("partner_room_secret","");
+                Send(new{type="partnerUnpaired",ok=true});
+                break;
+            case "partnerTestRelay":
+                if(verify){
+                    Send(new{type="partnerRelayTest",ok=true,ms=84,message="伴侣中继连接正常（验证模式）"});
+                    break;
+                }
+                partnerTesting?.Cancel();
+                using(var run=new CancellationTokenSource()){
+                    partnerTesting=run;
+                    var (ok,ms,message)=await PartnerSync.TestRelayAsync(OptS(d,"relayUrl"),OptB(d,"useSystemProxy",true),run.Token);
+                    diag.Record("partner","relay-health",ms,ok?"ok":"err",ok?"":message);
+                    if(partnerTesting==run){
+                        partnerTesting=null;
+                        if(!run.IsCancellationRequested)Send(new{type="partnerRelayTest",ok,ms,message});
+                    }
+                }
+                break;
+            case "partnerSync":{
+                var syncDate=OptS(d,"date",DateTime.Now.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture));
+                var syncRoom=OptS(d,"roomId","r_demo00000001");
+                if(verify){
+                    var nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    var demoSnap=new{
+                        ok=true,
+                        roomId=syncRoom,
+                        date=syncDate,
+                        serverTime=nowMs,
+                        presence=new{
+                            host=new{memberId="host",nickname="我",active=false,paused=false,stateText="今日已完成 2 段",todayCount=2,todayMinutes=75,updatedAt=nowMs},
+                            guest=new{memberId="guest",nickname="TA",active=true,paused=false,stateText="正在专注 · 整理论文实验图表",todayCount=2,todayMinutes=80,updatedAt=nowMs}
+                        },
+                        days=new Dictionary<string,object>{
+                            [syncDate]=new{
+                                host=new{
+                                    memberId="host",nickname="我",date=syncDate,segmentsCount=2,totalMinutes=75,offlineMinutes=25,restDay=false,
+                                    aiDigest="• 完成访谈编码整理与文献批注\n• 产出 1 页方法小节骨架\n• 明天继续补全实验结果表",
+                                    sessions=new object[]{
+                                        new{id="v_h1",task="精读眼动实验文献",start=nowMs-7200000,end=nowMs-4200000,minutes=50,planMinutes=45,criteria="梳理 3 个核心指标",result="已完成",activitySummary="阅读PDF与记录批注",note="已整理出注视时长口径",offline=false},
+                                        new{id="v_h2",task="图书馆纸质书精读",start=nowMs-3600000,end=nowMs-2100000,minutes=25,planMinutes=25,criteria="读完第三章",result="已完成",activitySummary="离线学习补记",note="重点摘录了实验范式",offline=true}
+                                    },
+                                    updatedAt=nowMs
+                                },
+                                guest=new{
+                                    memberId="guest",nickname="TA",date=syncDate,segmentsCount=2,totalMinutes=80,offlineMinutes=0,restDay=false,
+                                    aiDigest="• 推进实证数据清洗并验证样本完整性\n• 完成 2 张核心分布图初版\n• 明天继续完善图注与回归稳健性检验",
+                                    sessions=new object[]{
+                                        new{id="v_g1",task="清洗实证样本数据",start=nowMs-9000000,end=nowMs-6300000,minutes=45,planMinutes=45,criteria="确认无缺失异常值",result="已完成",activitySummary="编写清洗脚本与核对表格",note="全部样本校验通过",offline=false},
+                                        new{id="v_g2",task="绘制实验结果主图",start=nowMs-5400000,end=nowMs-3300000,minutes=35,planMinutes=35,criteria="输出两张高清图",result="有进展",activitySummary="调整图表配色与坐标轴",note="初版已出，明天润色图注",offline=false}
+                                    },
+                                    updatedAt=nowMs
+                                }
+                            }
+                        },
+                        reactions=new{
+                            guest=new{fromMember="guest",date=syncDate,sticker="很棒",note="今天节奏很稳，明天一起加油",updatedAt=nowMs-600000}
+                        }
+                    };
+                    Send(new{type="partnerSnapshot",ok=true,snapshot=demoSnap,error=""});
+                    break;
+                }
+                var roomSecret=secrets.Get("partner_room_secret");
+                if(string.IsNullOrWhiteSpace(roomSecret)){
+                    Send(new{type="partnerSnapshot",ok=false,snapshot=(object?)null,error="未找到伴侣房间凭证，请重新配对"});
+                    break;
+                }
+                var weekList=new List<string>();
+                if(d.TryGetProperty("weekDates",out var wdEl)&&wdEl.ValueKind==JsonValueKind.Array){
+                    foreach(var item in wdEl.EnumerateArray())
+                        if(item.ValueKind==JsonValueKind.String&&!string.IsNullOrWhiteSpace(item.GetString()))
+                            weekList.Add(item.GetString()!.Trim());
+                }
+                JsonElement? presEl=d.TryGetProperty("presence",out var pe)&&pe.ValueKind==JsonValueKind.Object?pe.Clone():null;
+                JsonElement? dayEl=d.TryGetProperty("dayPayload",out var de)&&de.ValueKind==JsonValueKind.Object?de.Clone():null;
+
+                partnerSyncing?.Cancel();
+                using(var run=new CancellationTokenSource()){
+                    partnerSyncing=run;
+                    var (ok,snapJson,err)=await PartnerSync.SyncAsync(
+                        OptS(d,"relayUrl"),syncRoom,roomSecret,OptS(d,"memberId"),
+                        OptB(d,"useSystemProxy",true),syncDate,weekList.ToArray(),presEl,dayEl,run.Token);
+                    if(partnerSyncing==run){
+                        partnerSyncing=null;
+                        if(!run.IsCancellationRequested){
+                            if(ok){
+                                using var snapDoc=JsonDocument.Parse(snapJson);
+                                Send(new{type="partnerSnapshot",ok=true,snapshot=snapDoc.RootElement,error=""});
+                            }else{
+                                Send(new{type="partnerSnapshot",ok=false,snapshot=(object?)null,error=err});
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+            case "partnerReact":{
+                var fromMember=OptS(d,"fromMember");
+                var reactDate=OptS(d,"date",DateTime.Now.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture));
+                var sticker=OptS(d,"sticker");
+                var note=OptS(d,"note");
+                if(verify){
+                    var demoReact=new PartnerReaction(fromMember,reactDate,sticker,note,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    Send(new{type="partnerReacted",ok=true,reaction=demoReact,error=""});
+                    break;
+                }
+                var roomSecret=secrets.Get("partner_room_secret");
+                if(string.IsNullOrWhiteSpace(roomSecret)){
+                    Send(new{type="partnerReacted",ok=false,reaction=(object?)null,error="未找到伴侣房间凭证，请重新配对"});
+                    break;
+                }
+                var (ok,reaction,err)=await PartnerSync.SendReactionAsync(
+                    OptS(d,"relayUrl"),OptS(d,"roomId"),roomSecret,OptB(d,"useSystemProxy",true),
+                    fromMember,reactDate,sticker,note,CancellationToken.None);
+                Send(new{type="partnerReacted",ok,reaction,error=err});
+                break;
+            }
+            case "summarizeDay":{
+                var sumId=S("id");
+                if(verify){
+                    Send(new{
+                        type="daySummary",
+                        id=sumId,
+                        ok=true,
+                        text="• 完成眼动文献精读与访谈编码整理，核心口径已明确\n• 产出方法小节草稿并补齐关键参考批注\n• 明天继续核对数据清洗脚本并完善结果图表",
+                        error=""
+                    });
+                    break;
+                }
+                var scfg=ParseEngine(d);
+                bool canSum=scfg.Engine=="cloud"
+                    ?(secrets.Has(scfg.Provider)&&!string.IsNullOrWhiteSpace(scfg.CloudModel))
+                    :models.Contains(scfg.LocalModel);
+                if(!canSum){
+                    Send(new{type="daySummary",id=sumId,ok=false,text="",error=scfg.Engine=="cloud"?"请先在「陪伴设置」配置云端 API Key 与模型":"请先启动本机 Ollama 模型，或切换至云端引擎"});
+                    break;
+                }
+                summarizing?.Cancel();
+                using(var run=new CancellationTokenSource()){
+                    summarizing=run;
+                    try{
+                        var text=await VisionEngine.SummarizeDayProgress(scfg,secrets,OptS(d,"facts"),run.Token,diag);
+                        if(summarizing==run){
+                            summarizing=null;
+                            if(!run.IsCancellationRequested)Send(new{type="daySummary",id=sumId,ok=true,text,error=""});
+                        }
+                    }catch(Exception ex){
+                        var err=VisionEngine.FriendlyException(ex,scfg.Engine=="cloud",scfg.DirectDomestic);
+                        if(summarizing==run){
+                            summarizing=null;
+                            if(!run.IsCancellationRequested)Send(new{type="daySummary",id=sumId,ok=false,text="",error=err});
+                        }
+                    }
+                }
+                break;
+            }
         }
     }
     async Task LoadModels(){
@@ -574,7 +894,7 @@ class Shell:Window {
             File.WriteAllText(Path.Combine(folder,"checks.txt"),"");
             if(File.Exists(Path.Combine(folder,"error.txt")))File.Delete(Path.Combine(folder,"error.txt"));
             await Task.Delay(950);
-            foreach(var name in new[]{"home","tasks","tasks_decompose","live","done","log","review","settings","settings_cloud","compact"}){
+            foreach(var name in new[]{"home","tasks","tasks_decompose","live","done","log","review","settings","settings_cloud","onboarding","manual","partner","compact"}){
                 if(name=="compact"){Width=890;Height=620;}
                 var result=await web.ExecuteScriptAsync($"window.check('{name}')");
                 File.AppendAllText(Path.Combine(folder,"checks.txt"),name+" "+result+"\n");

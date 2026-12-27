@@ -3,7 +3,8 @@ const {
  startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,recordActivity,appBreakdown,
  splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName,
  buildTaskTree,pickTodayFirstSteps,normalizeDecomposeDraft,formatMinutes,normalizeTaskStatus,
- mergeSemanticSegments,activeTimeWindow,extendSessionPlan,formatDurationHuman,formatRelativeDate,formatDueTag,formatOvertimeLabel
+ mergeSemanticSegments,activeTimeWindow,extendSessionPlan,formatDurationHuman,formatRelativeDate,formatDueTag,formatOvertimeLabel,
+ DEFAULT_PARTNER,DEFAULT_PREFS,buildPartnerDayPayload,computeSharedMilestone,createOfflineRow
 }=require('../ui/core.js')
 const t=+new Date(2026,11,25,23,55),m=60000
 test('暂停时间排除，重复时刻和回拨不重复累计',()=>{
@@ -330,4 +331,130 @@ test('formatOvertimeLabel 严格处理 0 秒边界避免已超出 0 秒 Bug',()=
  assert.equal(formatOvertimeLabel(25*m+999,25*m),'已达预计时间')
  assert.equal(formatOvertimeLabel(25*m+1000,25*m),'已超出 1 秒')
  assert.equal(formatOvertimeLabel(25*m+65000,25*m),'已超出 1 分 5 秒')
+})
+test('normalizeData 区分老用户与新用户的 onboardingDone，并补全 partner/dayDigests/restDays 与 row 隐私离线标记',()=>{
+ assert.equal(DEFAULT_PREFS.onboardingDone,false)
+ assert.equal(DEFAULT_PARTNER.weeklyHoursTarget,15)
+ assert.equal(DEFAULT_PARTNER.weeklyDaysTarget,5)
+ assert.equal(DEFAULT_PARTNER.restAllowancePerWeek,2)
+ const fresh=normalizeData({})
+ assert.equal(fresh.prefs.onboardingDone,false)
+ assert.deepEqual(fresh.partner,DEFAULT_PARTNER)
+ assert.deepEqual(fresh.dayDigests,{})
+ assert.deepEqual(fresh.restDays,{})
+ const freshSkipped=normalizeData({prefs:{onboardingDone:true}})
+ assert.equal(freshSkipped.prefs.onboardingDone,true)
+ const legacy=normalizeData({
+  rows:[{id:'1',task:'读论文',start:t,last:t+10*m,spans:[[t,t+10*m,'work']]}],
+  partner:{enabled:true,role:'guest',relayUrl:'https://relay.example.com///',myNickname:'  ',restAllowancePerWeek:0},
+  dayDigests:{'2026-12-25':'  推进了引言初稿  ','bad-key':'ignored'},
+  restDays:{'2026-12-24':1,'2026-12-23':false,'bad':true}
+ })
+ assert.equal(legacy.prefs.onboardingDone,true)
+ assert.equal(legacy.rows[0].privateOnly,false)
+ assert.equal(legacy.rows[0].offline,false)
+ assert.equal(legacy.partner.enabled,false)
+ assert.equal(legacy.partner.role,'guest')
+ assert.equal(legacy.partner.relayUrl,'https://relay.example.com')
+ assert.equal(legacy.partner.myNickname,'我')
+ assert.equal(legacy.partner.restAllowancePerWeek,0)
+ assert.deepEqual(legacy.dayDigests,{'2026-12-25':'推进了引言初稿'})
+ assert.deepEqual(legacy.restDays,{'2026-12-24':true})
+ const legacyReopen=normalizeData({rows:[startRow('读论文',25*m,t)],prefs:{onboardingDone:false}})
+ assert.equal(legacyReopen.prefs.onboardingDone,false)
+})
+test('buildPartnerDayPayload 严格执行 v2 隐私白名单、过滤 privateOnly 且不泄露敏感字段',()=>{
+ const d0=Date.parse('2026-12-25T00:00:00+08:00')
+ const s1=d0+9*3600000
+ const r1=startRow('精读眼动文献',45*m,s1,'完成方法部分笔记')
+ advance(r1,s1+30*m,false,'Zotero')
+ advance(r1,s1+35*m,false,'微信')
+ advance(r1,s1+40*m,true,'Word')
+ r1.spans.push([s1+40*m,s1+45*m,'break'])
+ r1.end=s1+45*m;r1.result='已完成';r1.note='梳理了三个核心变量'
+ r1.events.push({at:s1+32*m,kind:'alert'})
+ recordActivity(r1,s1+5*m,'related','阅读眼动文献 PDF')
+ recordActivity(r1,s1+10*m,'related','阅读眼动文献 PDF')
+ recordActivity(r1,s1+20*m,'related','Word 整理访谈主题')
+ recordActivity(r1,s1+32*m,'away','微信聊天摸鱼')
+ recordActivity(r1,s1+36*m,'related','核对实验统计表')
+ recordActivity(r1,s1+39*m,'related','第四段超出截断')
+ const rPrivate=startRow('私密个人日记',20*m,s1+60*m,'',{privateOnly:true})
+ advance(rPrivate,s1+80*m,false,'Notion');rPrivate.end=s1+80*m
+ const rLive=startRow('未结束进行中',25*m,s1+120*m)
+ advance(rLive,s1+130*m,false,'Word')
+ const rTiny=startRow('极短误触',5*m,s1+150*m)
+ advance(rTiny,s1+150*m+20000,false);rTiny.end=s1+150*m+20000
+ const rOff=createOfflineRow({task:'图书馆读纸质书',minutes:50,note:'读完第三章',criteria:'标注重点',dateMs:s1+9000000})
+ const payload=buildPartnerDayPayload([r1,rPrivate,rLive,rTiny,rOff],'2026-12-25',d0,{aiDigest:'禁止',restDay:true})
+ assert.deepEqual(payload,{count:2,minutes:90,restDay:false,published:false,message:'',titles:[]})
+})
+test('computeSharedMilestone 验证弹性周里程碑、休息日不断档与今日未开始延续连胜',()=>{
+ const myWeek=[
+  {date:'2026-12-19',totalMinutes:120,segmentsCount:2,restDay:false},
+  {date:'2026-12-20',totalMinutes:90,segmentsCount:2,restDay:false},
+  {date:'2026-12-21',totalMinutes:0,segmentsCount:0,restDay:true},
+  {date:'2026-12-22',totalMinutes:60,segmentsCount:1,restDay:false},
+  {date:'2026-12-23',totalMinutes:90,segmentsCount:2,restDay:false},
+  {date:'2026-12-24',totalMinutes:120,segmentsCount:3,restDay:false},
+  {date:'2026-12-25',totalMinutes:0,segmentsCount:0,restDay:false}
+ ]
+ const partnerWeek=[
+  {date:'2026-12-19',totalMinutes:90,segmentsCount:2,restDay:false},
+  {date:'2026-12-20',totalMinutes:120,segmentsCount:2,restDay:false},
+  {date:'2026-12-21',totalMinutes:60,segmentsCount:1,restDay:false},
+  {date:'2026-12-22',totalMinutes:90,segmentsCount:2,restDay:false},
+  {date:'2026-12-23',totalMinutes:0,segmentsCount:0,restDay:false},
+  {date:'2026-12-24',totalMinutes:90,segmentsCount:2,restDay:false},
+  {date:'2026-12-25',totalMinutes:0,segmentsCount:0,restDay:false}
+ ]
+ const ms=computeSharedMilestone(myWeek,partnerWeek,{weeklyHoursTarget:15,weeklyDaysTarget:5,restAllowancePerWeek:2})
+ assert.equal(ms.myTotalMin,480)
+ assert.equal(ms.partnerTotalMin,450)
+ assert.equal(ms.combinedHours,15.5)
+ assert.equal(ms.targetHours,15)
+ assert.equal(ms.hoursPct,100)
+ assert.equal(ms.myActiveDays,5)
+ assert.equal(ms.partnerActiveDays,5)
+ assert.equal(ms.targetDays,5)
+ assert.equal(ms.sharedStreakDays,4)
+ assert.equal(ms.restDaysProtected,2)
+ assert.equal(ms.restAllowancePerWeek,2)
+ // 超过每周 2 天休息额度则截断连胜
+ const brokenMy=[
+  {date:'2026-12-20',totalMinutes:60,segmentsCount:1,restDay:false},
+  {date:'2026-12-21',totalMinutes:0,segmentsCount:0,restDay:false},
+  {date:'2026-12-22',totalMinutes:0,segmentsCount:0,restDay:false},
+  {date:'2026-12-23',totalMinutes:0,segmentsCount:0,restDay:false},
+  {date:'2026-12-24',totalMinutes:60,segmentsCount:1,restDay:false},
+  {date:'2026-12-25',totalMinutes:60,segmentsCount:1,restDay:false}
+ ]
+ const brokenPartner=brokenMy.map(x=>({...x}))
+ const msBroken=computeSharedMilestone(brokenMy,brokenPartner,{restAllowancePerWeek:2})
+ assert.equal(msBroken.sharedStreakDays,2)
+ assert.equal(msBroken.restDaysProtected,0)
+ // 全空不虚增
+ const msEmpty=computeSharedMilestone([],[])
+ assert.equal(msEmpty.sharedStreakDays,0)
+ assert.equal(msEmpty.restDaysProtected,0)
+ assert.equal(msEmpty.combinedHours,0)
+})
+test('createOfflineRow 经 period 与 buildPartnerDayPayload 无缝准确统计',()=>{
+ const d0=+new Date(2026,11,25,0,0), d1=shift(d0,1)
+ const r=createOfflineRow({task:'专业课听讲',minutes:45,note:'记完板书要点',criteria:'整理 2 页笔记',dateMs:d0,privateOnly:false})
+ const rPriv=createOfflineRow({task:'私密看书',minutes:30,note:'不想同步',criteria:'',dateMs:d0,privateOnly:true})
+ assert.match(r.id,/^off_\d+_[a-z0-9]+$/)
+ assert.equal(r.offline,true)
+ assert.equal(r.privateOnly,false)
+ assert.equal(r.result,'已完成')
+ assert.equal(r.end-r.start,45*m)
+ assert.ok(r.start>=d0&&r.end<d1)
+ assert.equal(stats(r).spent,45*m)
+ const p=period([r,rPriv],d0,d1)
+ assert.equal(p.spent,75*m)
+ assert.equal(p.entries.length,2)
+ assert.equal(p.groups.find(g=>g.task==='专业课听讲').finished,1)
+ assert.equal(p.groups.find(g=>g.task==='专业课听讲').plan,45*m)
+ const payload=buildPartnerDayPayload([r,rPriv],new Date(r.start+8*3600000).toISOString().slice(0,10),d0,{})
+ assert.deepEqual(payload,{count:1,minutes:45,restDay:false,published:false,message:'',titles:[]})
 })
