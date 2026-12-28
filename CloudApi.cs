@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -22,6 +24,17 @@ sealed class CloudApi {
            uri.AbsolutePath!="/" || uri.UserInfo!="" || uri.Query!="" || uri.Fragment!="")
             throw new CloudFault(400,"请检查同步服务地址。仅本机测试可使用 HTTP。");
         return uri;
+    }
+    public static string ResolveServer(string root,string baseDir,string? envUrl=null){
+        var env=(envUrl??Environment.GetEnvironmentVariable("VIGIL_SYNC_URL")??"").Trim().TrimEnd('/');
+        if(env!="")return env;
+        foreach(var file in new[]{Path.Combine(root,"sync-url.txt"),Path.Combine(baseDir,"sync-url.txt")}){
+            if(!File.Exists(file))continue;
+            var line=File.ReadLines(file).Select(s=>s.Trim()).FirstOrDefault(s=>s!=""&&!s.StartsWith('#'))?.TrimEnd('/');
+            if(string.IsNullOrEmpty(line))continue;
+            try{Validate(line);return line;}catch(CloudFault){}
+        }
+        return "http://127.0.0.1:5189";
     }
     public CloudApi(string server){Origin=Validate(server);}
     public async Task<JsonObject> Send(string method,string path,object? body,string token=""){

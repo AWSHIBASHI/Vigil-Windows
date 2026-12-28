@@ -228,7 +228,7 @@ partial class Shell:Window {
         secrets=new SecretStore(folder,persist:!verify);
         diag=new DiagLog(folder,persist:!verify);
         tasks=new TaskStore(Path.Combine(folder,"Tasks"));
-        if(!verify)cloud=new CloudWorkspace(root,folder,secrets,Environment.GetEnvironmentVariable("VIGIL_SYNC_URL")??"http://127.0.0.1:5189");
+        if(!verify)cloud=new CloudWorkspace(root,folder,secrets,CloudApi.ResolveServer(root,AppContext.BaseDirectory));
         if(verify)tasks.SeedVerifySamples();
         Title="Vigil Dev  ·  开发版";Width=Math.Min(1140,SystemParameters.WorkArea.Width);Height=Math.Min(790,SystemParameters.WorkArea.Height);
         MinWidth=880;MinHeight=612;WindowStartupLocation=WindowStartupLocation.CenterScreen;
