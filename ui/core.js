@@ -133,13 +133,32 @@ function shouldEscalate(v,level,t,delayMs=300000){
  v.escalated=true
  return true
 }
-// The reminder and its diagnostic label use the same rule evaluation.
+// The reminder and its diagnostic rule chain use the exact same rule evaluation.
+function reminderTrace(v,m,t,card){
+ const limit=2
+ const coolBefore=v.cool&&t<v.cool?Math.ceil((v.cool-t)/1000):0
+ const prevStreak=v.streak||0
+ if(m.cached){
+  return {rule:'沿用缓存',streak:prevStreak,streakLimit:limit,alertTier:'未提醒',cooldownSec:coolBefore,userCorrected:Boolean(v.dismissed)}
+ }
+ if(decision(v,m.level,t)){
+  return {rule:'已发出轻提醒',streak:Math.max(prevStreak+1,limit),streakLimit:limit,alertTier:'轻提醒',cooldownSec:0,userCorrected:false}
+ }
+ if(shouldEscalate(v,m.level,t,300000)){
+  const rule=card?'持续偏离已提醒并请求角落卡片':'持续偏离已发出升级提醒'
+  const alertTier=card?'角落轻卡片':'升级提醒'
+  return {rule,streak:Math.min(Math.max(v.streak||limit,limit),99),streakLimit:limit,alertTier,cooldownSec:coolBefore,userCorrected:false}
+ }
+ if(m.level==='away'){
+  const rule=v.dismissed?'已由用户纠正':t<v.cool?'提醒冷却中':'首次偏离'
+  const cooldownSec=t<v.cool?Math.ceil((v.cool-t)/1000):0
+  return {rule,streak:v.streak||0,streakLimit:limit,alertTier:'未提醒',cooldownSec,userCorrected:Boolean(v.dismissed)}
+ }
+ const rule=m.level==='related'?'与任务相关':'信息不足'
+ return {rule,streak:0,streakLimit:limit,alertTier:'未提醒',cooldownSec:0,userCorrected:false}
+}
 function reminderRule(v,m,t,card){
- if(m.cached)return '沿用缓存'
- if(decision(v,m.level,t))return '已发出轻提醒'
- if(shouldEscalate(v,m.level,t,300000))return card?'持续偏离已提醒并请求角落卡片':'持续偏离已发出升级提醒'
- if(m.level==='away')return v.dismissed?'已由用户纠正':t<v.cool?'提醒冷却中':'首次偏离'
- return m.level==='related'?'与任务相关':'信息不足'
+ return reminderTrace(v,m,t,card).rule
 }
 function recordActivity(r,t,level,activity){
  const text=String(activity||'').trim()
@@ -444,6 +463,7 @@ function normalizeData(raw){
    level2Card:p.level2Card!==false,
    level2Sound:Boolean(p.level2Sound),
    awayPromptMin:Math.max(1,Math.min(60,Number(p.awayPromptMin)||5)),
+   diagDetails:p.diagDetails!==false,
    taskDir:typeof p.taskDir==='string'?p.taskDir:'',
    onboardingDone
   },
@@ -940,7 +960,7 @@ function createOfflineRow(opts={}){
 }
 if(typeof module!=='undefined')module.exports={
  focusPrefs,focusChoices,focusProgress,focusClock,
- startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,reminderRule,recordActivity,appBreakdown,
+ startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,reminderRule,reminderTrace,recordActivity,appBreakdown,
  splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName,
  normalizeTaskStatus,normalizeTaskLevel,normalizeTask,formatMinutes,buildTaskTree,todayIsoString,pickTodayFirstSteps,normalizeDecomposeDraft,
  mergeSemanticSegments,activeTimeWindow,extendSessionPlan,formatDurationHuman,formatRelativeDate,formatDueTag,formatOvertimeLabel,

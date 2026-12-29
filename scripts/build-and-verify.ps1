@@ -167,7 +167,7 @@ if (-not $SkipUiVerify) {
     $expected = 'home','tasks','tasks_decompose','live','done','log','review','settings','settings_cloud','onboarding','manual','partner','compact'
     $expected += 'tasks_wide','live_compact','live_max','enlarged','maximized','restored','zoom150','empty','presets','preset_live'
     $expected += 'timeline_day','timeline_zoom','timeline_record'
-    $expected += 'runtime_idle','runtime_compact','runtime_ai','runtime_status','runtime_fault','runtime_clear'
+    $expected += 'runtime_idle','runtime_compact','runtime_ai','runtime_minimal','runtime_status','runtime_fault','runtime_clear'
     $expected += 'focus_before','focus_after','focus_settings','focus_sun','focus_boat','focus_hike','focus_sky'
     $expected += 'focus_ring','focus_steps','focus_plain','focus_plant','focus_paused','focus_overtime','focus_extended','focus_hidden','focus_free'
     $actual = @($lines | ForEach-Object { ($_ -split ' ')[0] })

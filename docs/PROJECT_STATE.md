@@ -6,6 +6,8 @@
 
 在仓库根目录运行 `git status -sb` 和 `git log -3 --oneline`，对照 [Vigil.sln](../Vigil.sln)、[Vigil.csproj](../Vigil.csproj) 和这份记录。若基线已过期，先看后续提交、未提交改动和本次需求。
 
+**2026-12-29 运行控制台观察详情与分层脱敏导出（特性分支 `feat/runtime-console-details`）**　在 `main`（`333e5e9`）之上落地“本机默认记录详细描述与理由，对外导出默认脱敏”方案：[LocalVision.cs](../LocalVision.cs) 与 [VisionEngine.cs](../VisionEngine.cs) 新增简短客观理由 `reason`（15–40 字）与缺字段/截断非 JSON 容错、密钥掩码和长度截断；[DiagLog.cs](../DiagLog.cs) 与 [Shell.Diagnostics.cs](../Shell.Diagnostics.cs) 在 600 条上限的本机 `runtime.json` 中补充任务目标、前台应用名、键鼠无输入秒数、观察来源、具体画面、判断理由与规则决策链（连续偏离/阈值、提醒档位、冷却与最终动作），兼容迁移旧版 `runtime.json`，并支持本机偏好 `prefs.diagDetails`（默认开启，关闭退回纯枚举）与分层导出（默认脱敏剔除 `Task`/`App`/`Activity`/`Reason`，次级导出含本机明细）；[ui/runtime.js](../ui/runtime.js) 与 [ui/runtime.css](../ui/runtime.css) 实现主行简洁 + 点击/键盘展开 4 块结构化详情卡片（观察状态与上下文、画面描述、判定理由与依据、规则决策链，缺失理由显式标「未提供」），并在控制台工具区与「陪伴设置 → 数据与诊断」提供即时开关。诊断数据与 `prefs.diagDetails` 仍严格隔离于专注账本、个人云保险库与伙伴分享，不保存原始截图。尚未合并至 `main` 或打包发布。
+
 **2026-12-29 单仓整合与开源准备**　先将本轮已验收的窗口自适应、首页精简与全天时间轴、运行控制台、单次专注视觉反馈提交为 `f752ea2`；随后将原同级 `Vigil-Sync`、`Vigil-VaultTests`、`Vigil-IntegrationTests` 纯源码整合进仓内 `sync-server/` 与 `workspace-tests/`，新增 `Vigil.sln`，并在 `Vigil.csproj` 通过 `DefaultItemExcludes` 避免 SDK 递归编译。`sync-server/Vigil.Sync.csproj` 已将 `Microsoft.Data.Sqlite` 升级至 `10.0.16` 并移除了全部 `<NuGetAudit>false</NuGetAudit>`，NU1903 告警彻底清零。同步补齐了标准 GNU GPL-3.0 `LICENSE`、面向开源访客的 `README.md`（含对 `ccmilu/Vigil` 的致谢与 3 张合成数据脱敏截图）、`sync-url.example.txt` 与路径隐私清理。`scripts/build-and-verify.ps1` 支持 `-OutputDir` 及在 `bin\daily\VigilDev.exe` 被运行中实例占用时自动切换隔离输出目录。
 
 **2026-12-29 新需求**　Windows 窗口放大、最大化及还原时按可用空间布局。今日专注以「开始今天这一段」和「今天第一步」为主，宽屏并排，小窗顺排。明细列表移至「时间记录」，预设从「常用预设」进入。尚未合并或出包。其他备选工作见[路线图](ROADMAP.md)。
@@ -23,12 +25,14 @@
 | 窗口、消息、托盘、顶部浮条 | [App.xaml.cs](../App.xaml.cs)、[Island.xaml.cs](../Island.xaml.cs) | WPF 宿主将 `ui/` 作为资源嵌入 WebView2，改 JS/CSS 后也要重新构建。 |
 | 计时、复盘、任务 | [ui/core.js](../ui/core.js)、[ui/app.js](../ui/app.js)、[TaskStore.cs](../TaskStore.cs) | 区分业务计算、页面交互和 Markdown 落盘。 |
 | 单次专注视觉反馈 | [ui/core.js](../ui/core.js)、[ui/focus.js](../ui/focus.js)、[ui/focus.css](../ui/focus.css)、[Island.xaml](../Island.xaml)、[Island.xaml.cs](../Island.xaml.cs) | 主窗与浮条共用 `focusProgress`；插画使用等比裁剪避免变形，隐藏窗口与减少动态效果停止过渡。 |
-| 运行控制台 | [DiagLog.cs](../DiagLog.cs)、[Shell.Diagnostics.cs](../Shell.Diagnostics.cs)、[ui/runtime.js](../ui/runtime.js)、[ui/runtime.css](../ui/runtime.css) | 原生端保存受限字段，前端按实际提醒规则回传结果。实际同步结果在 [Shell.Cloud.cs](../Shell.Cloud.cs) 记录。 |
+| 运行控制台 | [DiagLog.cs](../DiagLog.cs)、[Shell.Diagnostics.cs](../Shell.Diagnostics.cs)、[ui/runtime.js](../ui/runtime.js)、[ui/runtime.css](../ui/runtime.css) | 原生端本机默认记录脱敏兜底后的观察详情，可切纯枚举；默认导出强制剔除自由文本，前端通过 `reminderTrace` 回传完整规则链。实际同步结果在 [Shell.Cloud.cs](../Shell.Cloud.cs) 记录。 |
 | 视觉模型 | [LocalVision.cs](../LocalVision.cs)、[VisionEngine.cs](../VisionEngine.cs)、[SecretStore.cs](../SecretStore.cs) | 区分模型服务、桌面采集和凭证管理。 |
 | 个人云、恢复、离线包 | [ui/cloud.js](../ui/cloud.js)、[Shell.Cloud.cs](../Shell.Cloud.cs)、[CloudWorkspace.cs](../CloudWorkspace.cs)、[CloudProfiles.cs](../CloudProfiles.cs)、[Vault.cs](../Vault.cs)、[VaultData.cs](../VaultData.cs) | 恢复会涉及资料目录切换。请用临时数据验证。 |
 | 伙伴共学 v2 | [ui/partner-v2.js](../ui/partner-v2.js)、[CloudApi.cs](../CloudApi.cs)、[sync-server/Partner.cs](../sync-server/Partner.cs) | `/v2/` 与 [PartnerSync.cs](../PartnerSync.cs)、`relay/` 的 `/v1/room/` 路径分开核对。 |
 
 ## 验证记录
+
+2026-12-29 运行控制台观察详情与分层脱敏导出在分支 `feat/runtime-console-details` 通过 `.\scripts\check.cmd -Workspace` 与 `node relay/test.mjs`（退出码均为 0，检测到 `bin\daily\VigilDev.exe` 运行中自动切至隔离输出目录 `bin\check-isolated`，未发布或替换运行中实例）：前端单测 62/62（含 `tests/runtime.test.cjs` 规则链、4 块详情卡片、缺失 `reason` 显式标「未提供」、纯枚举与脱敏导出）、同步服务 8/8、保险库测试通过、跨项目联调 29 条 PASS、桌面自检 PASS 68/68（覆盖 `reason` 解析/缺失/非严格 JSON 容错、密钥掩码与截断、开关开/关落盘差异、默认脱敏导出与含明细导出、旧日志迁移及保险库隔离）、WebView2 端到端 49 个场景全部 `true`（含 `runtime_idle`、`runtime_compact`、`runtime_ai`、`runtime_minimal`、`runtime_status`、`runtime_fault`、`runtime_clear`）、`relay/test.mjs` 8/8、`git diff --check` 通过。人工核验了 `bin\check-isolated\artifacts\runtime_*.png` 的宽屏、小窗展开详情卡片及纯枚举开关态排版。测试使用合成样本与本机回环服务，未覆盖真实多模态模型在开放桌面上的多样化自由文本、真实系统导出文件对话框或跨屏 DPI 切换。
 
 2026-12-29 单次专注视觉反馈在开发版原目录通过 `scripts\check.cmd`（退出码 0，隔离输出至 `bin\daily`，未发布或替换运行中的 `VigilDev.exe`）：前端单测 58/58（含 `tests/focus.test.cjs` 6 项边界测试）、桌面自检 PASS 53/53、WebView2 端到端 48 个场景全部 `true`、`git diff --check` 通过。结果与截图见 `bin\daily\artifacts\checks.txt` 及同目录 `focus_*.png`（含 8 种主题主窗、设置页、跨阶段前后、暂停/超时/延长/沉浸/不限时及对应收起展开顶部浮条 PNG）。测试使用隔离资料、合成计时与模拟操作，未验证真实系统减少动态效果切换、真实跨显示器 DPI 切换、长时间挂机内存/帧率或真实触屏交互。
 

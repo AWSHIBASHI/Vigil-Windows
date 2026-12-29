@@ -386,10 +386,15 @@ partial class Shell:Window {
                 if(state!=""){
                     using var chk=JsonDocument.Parse(state);
                     if(!chk.RootElement.TryGetProperty("rows",out _))throw new InvalidDataException("记录格式错误");
-                    if(!verify&&chk.RootElement.TryGetProperty("prefs",out var pr)&&pr.ValueKind==JsonValueKind.Object&&pr.TryGetProperty("taskDir",out var td)&&td.ValueKind==JsonValueKind.String){
-                        var customDir=td.GetString()??"";
-                        if(!string.IsNullOrWhiteSpace(customDir)&&Directory.Exists(customDir)){
-                            try{tasks.SetDirectory(customDir);}catch{}
+                    if(!verify&&chk.RootElement.TryGetProperty("prefs",out var pr)&&pr.ValueKind==JsonValueKind.Object){
+                        if(pr.TryGetProperty("taskDir",out var td)&&td.ValueKind==JsonValueKind.String){
+                            var customDir=td.GetString()??"";
+                            if(!string.IsNullOrWhiteSpace(customDir)&&Directory.Exists(customDir)){
+                                try{tasks.SetDirectory(customDir);}catch{}
+                            }
+                        }
+                        if(pr.TryGetProperty("diagDetails",out var dd)&&dd.ValueKind is JsonValueKind.True or JsonValueKind.False){
+                            diag.DetailsEnabled=dd.GetBoolean();
                         }
                     }
                 }
@@ -562,7 +567,7 @@ partial class Shell:Window {
                 bool okAuto=verify?true:SetAutoStart(want);
                 Send(new{type="autoStart",enable=verify?want:GetAutoStart(),ok=okAuto});
                 break;
-            case "diag":case "diagRule":case "diagState":case "clearDiag":case "exportDiag":
+            case "diag":case "diagPrefs":case "diagRule":case "diagState":case "clearDiag":case "exportDiag":case "exportDiagFull":
                 await Diagnostics(S("type"),d);break;
             case "escalate":
                 if(!verify){
@@ -903,7 +908,7 @@ partial class Shell:Window {
                 "runtime_idle","home","tasks","tasks_wide","tasks_decompose","live","live_compact","live_max","done",
                 "log","review","settings","settings_cloud","onboarding","manual","partner","compact",
                 "timeline_day","timeline_zoom","timeline_record","enlarged","maximized","restored","zoom150","empty","presets","preset_live",
-                "runtime_compact","runtime_ai","runtime_status","runtime_fault","runtime_clear",
+                "runtime_compact","runtime_ai","runtime_minimal","runtime_status","runtime_fault","runtime_clear",
                 "focus_before","focus_after","focus_settings","focus_sun","focus_boat","focus_hike","focus_sky",
                 "focus_ring","focus_steps","focus_plain","focus_plant","focus_paused","focus_overtime","focus_extended","focus_hidden","focus_free"
             };
@@ -914,7 +919,7 @@ partial class Shell:Window {
                     case "focus_sky": WindowState=WindowState.Normal;break;
                     case "live_compact": case "compact": Width=890;Height=620;break;
                     case "runtime_ai": case "tasks_wide": case "live_max": case "maximized": WindowState=WindowState.Maximized;break;
-                    case "runtime_fault": case "tasks_decompose": WindowState=WindowState.Normal;break;
+                    case "runtime_minimal": case "runtime_fault": case "tasks_decompose": WindowState=WindowState.Normal;break;
                     case "done": WindowState=WindowState.Normal;Width=1140;Height=790;break;
                     case "enlarged": Width=1480;Height=900;break;
                     case "restored": WindowState=WindowState.Normal;break;

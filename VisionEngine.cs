@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -32,8 +33,18 @@ sealed record EngineRequest(
     string CustomUrl,
     bool DirectDomestic);
 
-sealed record JudgeOutcome(string Level, string Detail, string Activity = "", bool Cached = false, bool FromRule = false,
-    Scene Summary=Scene.未提供, Basis Reason=Basis.未提供, Handling Rule=Handling.未收到规则结果);
+sealed record JudgeOutcome(
+    string Level,
+    string Detail,
+    string Activity = "",
+    bool Cached = false,
+    bool FromRule = false,
+    Scene Summary = Scene.未提供,
+    Basis Basis = Basis.未提供,
+    string Reason = "",
+    Handling Rule = Handling.未收到规则结果,
+    string App = "",
+    ObserveSource Source = ObserveSource.无);
 sealed class VisionAttempt {
     public bool Retried { get; set; }
     public Retry Result(Exception? error) => !Retried ? Retry.无 : error==null ? Retry.重试成功 : Retry.重试失败;
@@ -130,38 +141,84 @@ static class VisionEngine {
 
     public static string ParseLevel(string raw) => ParseJudgment(raw).Level;
 
+    static readonly Regex FallbackLevel = new(@"(?i)""?level""?\s*[:=]\s*""?(related|away|unknown)""?", RegexOptions.Compiled);
+    static readonly Regex FallbackStringField = new(@"""(activity|summary|basis|reason)""\s*:\s*""((?:\\.|[^""\\])*)""", RegexOptions.Compiled);
+
     public static ModelJudgment ParseJudgment(string raw) {
         if (string.IsNullOrWhiteSpace(raw)) throw new InvalidDataException("模型未返回内容");
         var s = raw.Trim();
         int start = s.IndexOf('{');
         int end = s.LastIndexOf('}');
         if (start >= 0 && end > start) s = s[start..(end + 1)];
-        using var doc = JsonDocument.Parse(s);
-        if (!doc.RootElement.TryGetProperty("level", out var lv))
-            throw new InvalidDataException("返回缺少 level 字段");
-        var level = (lv.GetString() ?? "").Trim().ToLowerInvariant() switch {
-            "related" => "related",
-            "away" => "away",
-            "unknown" => "unknown",
-            _ => throw new InvalidDataException("返回了无效标签")
-        };
+        try {
+            using var doc = JsonDocument.Parse(s);
+            if (!doc.RootElement.TryGetProperty("level", out var lv))
+                throw new InvalidDataException("返回缺少 level 字段");
+            var level = (lv.GetString() ?? "").Trim().ToLowerInvariant() switch {
+                "related" => "related",
+                "away" => "away",
+                "unknown" => "unknown",
+                _ => throw new InvalidDataException("返回了无效标签")
+            };
+            string activity = "";
+            if (doc.RootElement.TryGetProperty("activity", out var act) && act.ValueKind == JsonValueKind.String) {
+                activity = CleanActivity(act.GetString() ?? "");
+            }
+            string reason = "";
+            if (doc.RootElement.TryGetProperty("reason", out var rsn) && rsn.ValueKind == JsonValueKind.String) {
+                reason = CleanReason(rsn.GetString() ?? "");
+            }
+            T Category<T>(string key) where T : struct, Enum {
+                if (doc.RootElement.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String &&
+                    Enum.TryParse<T>(value.GetString(), out var tag) && tag.ToString() == value.GetString() && Enum.IsDefined(tag))
+                    return tag;
+                return default;
+            }
+            return new ModelJudgment(level, activity, Category<Scene>("summary"), Category<Basis>("basis"), reason);
+        } catch (JsonException) {
+            return ParseFallbackJudgment(raw);
+        }
+    }
+
+    static ModelJudgment ParseFallbackJudgment(string raw) {
+        var lvMatch = FallbackLevel.Match(raw);
+        if (!lvMatch.Success) throw new InvalidDataException("无法解析模型返回格式");
+        var level = lvMatch.Groups[1].Value.ToLowerInvariant();
         string activity = "";
-        if (doc.RootElement.TryGetProperty("activity", out var act) && act.ValueKind == JsonValueKind.String) {
-            activity = CleanActivity(act.GetString() ?? "");
+        Scene summary = Scene.未提供;
+        Basis basis = Basis.未提供;
+        string reason = "";
+        foreach (Match m in FallbackStringField.Matches(raw)) {
+            var key = m.Groups[1].Value;
+            var val = m.Groups[2].Value.Replace("\\\"", "\"").Replace("\\n", " ").Replace("\\r", " ");
+            switch (key) {
+                case "activity": activity = CleanActivity(val); break;
+                case "summary":
+                    if (Enum.TryParse<Scene>(val, out var sc) && sc.ToString() == val && Enum.IsDefined(sc)) summary = sc;
+                    break;
+                case "basis":
+                    if (Enum.TryParse<Basis>(val, out var bs) && bs.ToString() == val && Enum.IsDefined(bs)) basis = bs;
+                    break;
+                case "reason": reason = CleanReason(val); break;
+            }
         }
-        T Category<T>(string key) where T : struct, Enum {
-            if(doc.RootElement.TryGetProperty(key,out var value) && value.ValueKind==JsonValueKind.String &&
-                Enum.TryParse<T>(value.GetString(),out var tag) && tag.ToString()==value.GetString() && Enum.IsDefined(tag))
-                return tag;
-            return default;
-        }
-        return new ModelJudgment(level, activity, Category<Scene>("summary"), Category<Basis>("basis"));
+        return new ModelJudgment(level, activity, summary, basis, reason);
     }
 
     public static string CleanActivity(string raw) {
         if (string.IsNullOrWhiteSpace(raw)) return "";
-        var clean = raw.Replace("\r", " ").Replace("\n", " ").Trim().Trim('"', '“', '”', '。', '，', ',');
-        return clean.Length <= 18 ? clean : clean[..17] + "…";
+        var clean = DiagSanitizer.CleanText(raw, DiagSanitizer.MaxActivityLength)
+            .Trim('"', '“', '”', '。', '，', ',');
+        return clean.Length <= 24 ? clean : clean[..23] + "…";
+    }
+
+    public static string CleanReason(string raw) {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var clean = DiagSanitizer.CleanText(raw, DiagSanitizer.MaxReasonLength)
+            .Trim('"', '“', '”');
+        if (clean is "" or "未提供" or "无" or "无说明" or "N/A" or "n/a" or "none" or "None" or "null")
+            return "";
+        return clean;
     }
 
     static string ModelKey(string provider, string model) => (provider ?? "").Trim() + "|" + (model ?? "").Trim();
@@ -188,7 +245,7 @@ static class VisionEngine {
         var body = new Dictionary<string, object> {
             ["model"] = model,
             ["temperature"] = 0,
-            ["max_tokens"] = 140,
+            ["max_tokens"] = 220,
             ["stream"] = false,
             ["messages"] = new object[] {
                 new { role = "system", content = LocalVision.VisionSystemPrompt },
@@ -630,6 +687,9 @@ sealed class ScreenGuard {
     ulong cacheHash;
     string cacheLevel = "";
     string cacheActivity = "";
+    Scene cacheSummary = Scene.未提供;
+    Basis cacheBasis = Basis.未提供;
+    string cacheReason = "";
     DateTime cacheTimeUtc = DateTime.MinValue;
 
     public void Reset() {
@@ -640,6 +700,9 @@ sealed class ScreenGuard {
         cacheHash = 0;
         cacheLevel = "";
         cacheActivity = "";
+        cacheSummary = Scene.未提供;
+        cacheBasis = Basis.未提供;
+        cacheReason = "";
         cacheTimeUtc = DateTime.MinValue;
     }
 
@@ -681,15 +744,16 @@ sealed class ScreenGuard {
     public async Task<JudgeOutcome> Evaluate(EngineRequest cfg, SecretStore secrets, string goal, CancellationToken ct, VisionAttempt trace) {
         var now = DateTime.UtcNow;
         var snap = ObserveForeground(now);
+        var appName = LocalVision.FriendlyAppName(snap.ProcessName);
 
         if (snap.Handle == IntPtr.Zero || snap.ProcessId == Environment.ProcessId)
-            return new JudgeOutcome("skip", "等待切换到工作窗口", Rule:Handling.等待工作窗口);
+            return new JudgeOutcome("skip", "等待切换到工作窗口", Rule: Handling.等待工作窗口, App: appName, Source: ObserveSource.跳过规则);
 
         if (lastSwitchUtc != DateTime.MinValue && (now - lastSwitchUtc).TotalSeconds < 8)
-            return new JudgeOutcome("skip", "刚切换窗口，稍候观察", Rule:Handling.窗口刚切换);
+            return new JudgeOutcome("skip", "刚切换窗口，稍候观察", Rule: Handling.窗口刚切换, App: appName, Source: ObserveSource.跳过规则);
 
         if (IsAmbiguousWindow(snap))
-            return new JudgeOutcome("unknown", "空白或系统窗口，保持静默", "系统或空白页面", FromRule: true, Rule:Handling.系统或空白窗口);
+            return new JudgeOutcome("unknown", "空白或系统窗口，保持静默", "系统或空白页面", FromRule: true, Rule: Handling.系统或空白窗口, App: appName, Source: ObserveSource.系统或空白窗口);
 
         ct.ThrowIfCancellationRequested();
         var frame = LocalVision.Capture(sample: false);
@@ -702,15 +766,17 @@ sealed class ScreenGuard {
             && cacheTitle == snap.Title
             && (now - cacheTimeUtc).TotalSeconds < 120
             && LocalVision.Hamming(frame.DHash, cacheHash) <= 6) {
-            return new JudgeOutcome(cacheLevel, "画面未变化，沿用上次判断", cacheActivity, Cached: true, Rule:Handling.沿用缓存);
+            return new JudgeOutcome(cacheLevel, "画面未变化，沿用上次判断", cacheActivity, Cached: true,
+                Summary: cacheSummary, Basis: cacheBasis, Reason: cacheReason,
+                Rule: Handling.沿用缓存, App: appName, Source: ObserveSource.命中画面缓存);
         }
 
         ModelJudgment judged = cfg.Engine == "cloud"
-            ? await VisionEngine.JudgeCloudFrame(cfg, secrets.Get(cfg.Provider), goal, frame.Base64Jpeg, ct, trace:trace)
+            ? await VisionEngine.JudgeCloudFrame(cfg, secrets.Get(cfg.Provider), goal, frame.Base64Jpeg, ct, trace: trace)
             : await LocalVision.JudgeFrame(cfg.LocalModel, goal, frame.Base64Jpeg, ct);
         ct.ThrowIfCancellationRequested();
 
-        var activity = string.IsNullOrEmpty(judged.Activity) ? LocalVision.FriendlyAppName(snap.ProcessName) : judged.Activity;
+        var activity = string.IsNullOrEmpty(judged.Activity) ? appName : judged.Activity;
 
         hasCache = true;
         cacheTask = goal;
@@ -719,8 +785,12 @@ sealed class ScreenGuard {
         cacheHash = frame.DHash;
         cacheLevel = judged.Level;
         cacheActivity = activity;
+        cacheSummary = judged.Summary;
+        cacheBasis = judged.Basis;
+        cacheReason = judged.Reason;
         cacheTimeUtc = DateTime.UtcNow;
 
-        return new JudgeOutcome(judged.Level, "", activity, Summary:judged.Summary, Reason:judged.Reason);
+        return new JudgeOutcome(judged.Level, "", activity, Summary: judged.Summary, Basis: judged.Basis,
+            Reason: judged.Reason, App: appName, Source: ObserveSource.新截图请求);
     }
 }

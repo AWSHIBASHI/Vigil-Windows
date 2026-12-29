@@ -725,6 +725,8 @@ function settings(){
   <div class="row">${button('openTaskDir','打开文件夹','btn')}${button('pickTaskDir','切换目录','btn')}${!taskDirDefault?button('resetTaskDir','恢复默认','btn'):''}</div></div>
  </section>
  <section class="panel"><h2>本机数据与脱敏诊断</h2>
+  <div class="detail"><div><b>记录详细观察描述与判断理由</b><p>仅保存在本机运行日志（最多 600 条，绝不写入专注账本、不参与云同步与伙伴分享）；对外默认导出仍自动脱敏。关闭后新写入的观察将退回纯枚举模式。</p></div>
+  ${toggle('toggleDiagDetails','',data.prefs.diagDetails!==false,'aria-label="记录详细观察描述与判断理由"')}</div>
   <div class="detail"><div><b>本机存储与隐私</b><p>个人云与结伴分享独立开关，全程不保存截图。${button('openManualPrivacy','详见使用手册 →','manual-inline-link')}</p></div>
   <div class="row">${button('runtime','打开运行控制台','btn')}</div></div>
  </section>`
@@ -1656,7 +1658,8 @@ function answer(m){
   if(!m.cached)r.events.push({at:t,kind:k})
   if(m.activity)recordActivity(r,t,k,m.activity)
  }
- const rule=reminderRule(v,m,t,data.prefs.level2Card)
+ const trace=reminderTrace(v,m,t,data.prefs.level2Card)
+ const rule=trace.rule
  if(rule==='已发出轻提醒'){
   notifyText='还在做「'+r.task+'」吗？'+(m.activity?'（当前：'+m.activity+'）':'');v.nudge=true;r.events.push({at:t,kind:'alert'})
  }else if(rule.startsWith('持续偏离')){
@@ -1667,7 +1670,14 @@ function answer(m){
   }
  }else if(k==='related'&&v.nudge){notifyText='';v.nudge=false}
  save();paint()
- if(m.round){runtimePost('diagRule',{session:m.session,round:m.round,rule});if(page==='runtime')runtimePost('diag')}
+ if(m.round){
+  runtimePost('diagRule',{
+   session:m.session,round:m.round,rule:trace.rule,
+   streak:trace.streak,streakLimit:trace.streakLimit,
+   alertTier:trace.alertTier,cooldownSec:trace.cooldownSec,userCorrected:trace.userCorrected
+  })
+  if(page==='runtime')runtimePost('diag')
+ }
 }
 
 function handle(a,b){
@@ -1832,7 +1842,25 @@ function handle(a,b){
  if(a==='engCloud'){switchEngine('cloud');return}
  if(a==='runtimeTab'){runtime.tab=b.dataset.tab;runtime.filter={};runtime.limit=60;draw();return}
  if(a==='runtimeMore'){runtime.limit+=60;renderRuntime();return}
- if(a==='exportDiag'){runtimePost(a);return}
+ if(a==='runtimeToggle'){toggleRuntimeEntry(b.dataset.key);return}
+ if(a==='toggleDiagDetails'){
+  const next=data.prefs.diagDetails===false
+  data.prefs.diagDetails=next
+  runtime.detailsEnabled=next
+  save()
+  runtimePost('diagPrefs',{detailsEnabled:next})
+  draw()
+  toast(next
+   ?'已开启详细观察记录：新观察保存在本机，默认导出仍会自动脱敏'
+   :'已切换为纯枚举模式：新写入的观察不再记录任务、应用、画面与理由')
+  return
+ }
+ if(a==='exportDiag'){runtimePost('exportDiag');return}
+ if(a==='exportDiagFull'){
+  ask('导出含本机明细的诊断记录？',
+   '<p>该文件包含本机记录的任务目标、前台应用名、具体画面描述与模型判断理由，<strong>仅限本机排查，请勿直接公开分享</strong>。本机记录不会被改动。</p>',
+   '确认导出明细',()=>runtimePost('exportDiagFull'));return
+ }
  if(a==='clearDiag'){
   ask('清理全部运行记录？','<p>同时清理旧版诊断日志。专注记录、设置和当前计时都会保留。此操作无法撤销。</p>','确认清理',()=>runtimePost(a));return
  }
@@ -1981,6 +2009,8 @@ window.chrome.webview.addEventListener('message',e=>{
    if(m.state)data=ensureV05Data(normalizeData(JSON.parse(m.state)))
    else data=ensureV05Data(normalizeData())
    if(live()){live().paused=true;toast('上次任务已暂停，可继续计时或结束记录')}
+   runtime.detailsEnabled=data.prefs.diagDetails!==false
+   runtimePost('diagPrefs',{detailsEnabled:runtime.detailsEnabled})
    verify=m.verify;draw()
    startPartnerSyncLoop()
    if(!verify&&partnerActive())triggerPartnerSync(false)
@@ -2188,19 +2218,40 @@ window.check=name=>{
   onTick({idle:0,self:true})
   if(stats(live()).spent<before+2000||live().paused)throw Error('控制台中断计时')
   observe=true;resetVision();paint()
-  for(let fixture=1;fixture<=6;fixture++)post('judge',{id:vision.id,...enginePayload(),fixture})
+  for(let fixture=1;fixture<=6;fixture++)post('judge',{id:vision.id,...enginePayload(),task:live().task,fixture})
   runtimePost('diag')
  }
  if(name==='runtime_ai'||name==='runtime_status'||name==='runtime_fault'){
+  if(name==='runtime_status'&&data.prefs.diagDetails===false)handle('toggleDiagDetails')
   const tab={runtime_ai:'AI 判断',runtime_status:'系统状态',runtime_fault:'异常诊断'}[name]
   handle('runtimeTab',{dataset:{tab}})
   if(name==='runtime_ai'){
    const select=document.querySelector('[data-runtime=session]')
    select.value=String(live().start)
    select.dispatchEvent(new Event('change',{bubbles:true}))
+   runtime.expanded.clear()
+   const aiRows=runtime.rows.filter(x=>x.Event==='判断'&&x.Session===live().start)
+   // Expand both a detailed reason entry (round 4) and an explicit missing-reason entry (round 5).
+   for(const targetRound of [5,4]){
+    const hit=aiRows.find(x=>x.Round===targetRound)
+    if(hit)runtime.expanded.add(runtimeEntryKey(hit))
+   }
+   runtime.html='';renderRuntime()
   }
  }
- if(name==='runtime_clear'){handle('clearDiag');handle('ok')}
+ if(name==='runtime_minimal'){
+  handle('runtimeTab',{dataset:{tab:'AI 判断'}})
+  const select=document.querySelector('[data-runtime=session]')
+  select.value=String(live().start)
+  select.dispatchEvent(new Event('change',{bubbles:true}))
+  if(data.prefs.diagDetails!==false)handle('toggleDiagDetails')
+  post('judge',{id:vision.id,...enginePayload(),task:live().task,fixture:7})
+  runtimePost('diag')
+ }
+ if(name==='runtime_clear'){
+  if(data.prefs.diagDetails===false)handle('toggleDiagDetails')
+  handle('clearDiag');handle('ok')
+ }
  if(name==='empty'){taskList=[];data.rows=[];draw()}
  if(name==='enlarged')$('task').value='调整窗口后仍保留草稿'
  if(name==='presets')handle('managePresets')
@@ -2375,14 +2426,28 @@ window.checkLayout=name=>{
   }
  }
  if(name.startsWith('runtime_')){
+  if(name==='runtime_compact'){
+   const firstBtn=view.querySelector('.rt-head-btn')
+   if(firstBtn&&firstBtn.getAttribute('aria-expanded')!=='true')firstBtn.click()
+  }
+  if(name==='runtime_minimal'){
+   const firstBtn=view.querySelector('.rt-head-btn')
+   if(firstBtn&&firstBtn.getAttribute('aria-expanded')!=='true')firstBtn.click()
+  }
   const text=view.innerText
-  ok&&=page==='runtime'&&[...view.querySelectorAll('.rt-entry,.rt-tools,.rt-top,.panel')].every(fits)
+  ok&&=page==='runtime'&&[...view.querySelectorAll('.rt-entry,.rt-detail-grid,.rt-detail-block,.rt-pref-bar,.rt-tools,.rt-top,.panel')].every(fits)
   if(name==='runtime_idle')ok&&=!live()&&text.includes('应用启动')&&text.includes('加载配置')
   else ok&&=!!live()&&!live().paused
-  if(name==='runtime_compact')ok&&=runtime.rows.some(x=>x.Event==='未启用观察')&&text.includes('主题明显无关')
+  if(name==='runtime_compact')ok&&=runtime.rows.some(x=>x.Event==='未启用观察')&&text.includes('主题明显无关')&&text.includes('观察状态与上下文')&&text.includes('规则决策链')
   if(name==='runtime_ai'){
-   ok&&=runtime.filter.session===String(live().start)&&['已发出轻提醒','提醒冷却中','首次偏离','后续恢复','窗口刚切换'].every(s=>text.includes(s))
-   ok&&=!JSON.stringify(data).includes('主题明显无关')&&!text.includes('应用启动')
+   ok&&=runtime.filter.session===String(live().start)&&['已发出轻提醒 · 连续偏离达到阈值','处于冷却期','未提醒 · 首次偏离','后续恢复','窗口刚切换'].every(s=>text.includes(s))
+   ok&&=['观察状态与上下文','画面描述','判定理由与依据','规则决策链','未提供','2 / 2','1 / 2','屏幕显示娱乐视频播放页'].every(s=>text.includes(s))
+   ok&&=!JSON.stringify(data).includes('屏幕显示娱乐视频播放页')&&!JSON.stringify(data).includes('主题明显无关')&&!text.includes('应用启动')
+  }
+  if(name==='runtime_minimal'){
+   const latest=runtime.rows.find(x=>x.Event==='判断'&&x.Session===live().start&&x.Round===7)
+   ok&&=data.prefs.diagDetails===false&&!!latest&&!latest.Task&&!latest.App&&!latest.Activity&&!latest.Reason
+   ok&&=text.includes('纯枚举模式')&&text.includes('未记录')&&text.includes('未提供')&&text.includes('正在处理目标内容')
   }
   if(name==='runtime_status')ok&&=view.querySelectorAll('.rt-status .panel').length===6
   if(name==='runtime_fault')ok&&=text.includes('响应超时')&&text.includes('后续恢复')
