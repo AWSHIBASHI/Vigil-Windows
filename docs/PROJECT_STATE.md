@@ -1,22 +1,22 @@
 # Vigil 开发交接
 
-**2026-12-29 · Windows 单仓版**　已完成客户端、自托管同步服务（`sync-server/`）与跨项目测试（`workspace-tests/`）的 Monorepo 单仓整合，项目版本 `0.5.0-preview.2`，并采用 GNU GPL-3.0 协议。日常版独立保留在仓库外同级目录，未受影响。
+**2026-12-29 · Windows v0.5 预览版阶段收口（`main` 基线 `aeb95b5`）**　Windows 本阶段功能已全部收口合并至 `main`（项目版本 `0.5.0-preview.2`，采用 GNU GPL-3.0 协议），包含窗口自适应与首页精简、全天时间轴、单次专注 8 主题/双层进度/顶部浮条、运行控制台观察详情与分层脱敏导出，以及客户端、自托管同步服务（`sync-server/`）与跨项目测试（`workspace-tests/`）的单仓整合和 NU1903 依赖告警清零。本轮仅完成 `main` 收口与验证，未打新 tag 或发布新 Release；日常版独立保留在仓库外同级目录，未受影响。下一阶段待评审方向见[路线图](ROADMAP.md)。
 
 ## 继续上次工作
 
 在仓库根目录运行 `git status -sb` 和 `git log -3 --oneline`，对照 [Vigil.sln](../Vigil.sln)、[Vigil.csproj](../Vigil.csproj) 和这份记录。若基线已过期，先看后续提交、未提交改动和本次需求。
 
-**2026-12-29 运行控制台观察详情与分层脱敏导出（特性分支 `feat/runtime-console-details`）**　在 `main`（`333e5e9`）之上落地“本机默认记录详细描述与理由，对外导出默认脱敏”方案：[LocalVision.cs](../LocalVision.cs) 与 [VisionEngine.cs](../VisionEngine.cs) 新增简短客观理由 `reason`（15–40 字）与缺字段/截断非 JSON 容错、密钥掩码和长度截断；[DiagLog.cs](../DiagLog.cs) 与 [Shell.Diagnostics.cs](../Shell.Diagnostics.cs) 在 600 条上限的本机 `runtime.json` 中补充任务目标、前台应用名、键鼠无输入秒数、观察来源、具体画面、判断理由与规则决策链（连续偏离/阈值、提醒档位、冷却与最终动作），兼容迁移旧版 `runtime.json`，并支持本机偏好 `prefs.diagDetails`（默认开启，关闭退回纯枚举）与分层导出（默认脱敏剔除 `Task`/`App`/`Activity`/`Reason`，次级导出含本机明细）；[ui/runtime.js](../ui/runtime.js) 与 [ui/runtime.css](../ui/runtime.css) 实现主行简洁 + 点击/键盘展开 4 块结构化详情卡片（观察状态与上下文、画面描述、判定理由与依据、规则决策链，缺失理由显式标「未提供」），并在控制台工具区与「陪伴设置 → 数据与诊断」提供即时开关。诊断数据与 `prefs.diagDetails` 仍严格隔离于专注账本、个人云保险库与伙伴分享，不保存原始截图。尚未合并至 `main` 或打包发布。
+**2026-12-29 运行控制台观察详情与分层脱敏导出（`aeb95b5`，已合并至 `main`）**　在 `333e5e9` 之上落地“本机默认记录详细描述与理由，对外导出默认脱敏”方案：[LocalVision.cs](../LocalVision.cs) 与 [VisionEngine.cs](../VisionEngine.cs) 新增简短客观理由 `reason`（15–40 字）与缺字段/截断非 JSON 容错、密钥掩码和长度截断；[DiagLog.cs](../DiagLog.cs) 与 [Shell.Diagnostics.cs](../Shell.Diagnostics.cs) 在 600 条上限的本机 `runtime.json` 中补充任务目标、前台应用名、键鼠无输入秒数、观察来源、具体画面、判断理由与规则决策链（连续偏离/阈值、提醒档位、冷却与最终动作），兼容迁移旧版 `runtime.json`，并支持本机偏好 `prefs.diagDetails`（默认开启，关闭退回纯枚举）与分层导出（默认脱敏剔除 `Task`/`App`/`Activity`/`Reason`，次级导出含本机明细）；[ui/runtime.js](../ui/runtime.js) 与 [ui/runtime.css](../ui/runtime.css) 实现主行简洁 + 点击/键盘展开 4 块结构化详情卡片（观察状态与上下文、画面描述、判定理由与依据、规则决策链，缺失理由显式标「未提供」），并在控制台工具区与「陪伴设置 → 数据与诊断」提供即时开关。诊断数据与 `prefs.diagDetails` 仍严格隔离于专注账本、个人云保险库与伙伴分享，不保存原始截图。已快进合并至 `main`，本轮未打包发布新 Release。
 
 **2026-12-29 单仓整合与开源准备**　先将本轮已验收的窗口自适应、首页精简与全天时间轴、运行控制台、单次专注视觉反馈提交为 `f752ea2`；随后将原同级 `Vigil-Sync`、`Vigil-VaultTests`、`Vigil-IntegrationTests` 纯源码整合进仓内 `sync-server/` 与 `workspace-tests/`，新增 `Vigil.sln`，并在 `Vigil.csproj` 通过 `DefaultItemExcludes` 避免 SDK 递归编译。`sync-server/Vigil.Sync.csproj` 已将 `Microsoft.Data.Sqlite` 升级至 `10.0.16` 并移除了全部 `<NuGetAudit>false</NuGetAudit>`，NU1903 告警彻底清零。同步补齐了标准 GNU GPL-3.0 `LICENSE`、面向开源访客的 `README.md`（含对 `ccmilu/Vigil` 的致谢与 3 张合成数据脱敏截图）、`sync-url.example.txt` 与路径隐私清理。`scripts/build-and-verify.ps1` 支持 `-OutputDir` 及在 `bin\daily\VigilDev.exe` 被运行中实例占用时自动切换隔离输出目录。
 
-**2026-12-29 新需求**　Windows 窗口放大、最大化及还原时按可用空间布局。今日专注以「开始今天这一段」和「今天第一步」为主，宽屏并排，小窗顺排。明细列表移至「时间记录」，预设从「常用预设」进入。尚未合并或出包。其他备选工作见[路线图](ROADMAP.md)。
+**2026-12-29 新需求（已并入 `main`：`f752ea2`）**　Windows 窗口放大、最大化及还原时按可用空间布局。今日专注以「开始今天这一段」和「今天第一步」为主，宽屏并排，小窗顺排。明细列表移至「时间记录」，预设从「常用预设」进入。其他备选工作见[路线图](ROADMAP.md)。
 
-**2026-12-29 首页时间轴**　按后续需求，今日累计投入下方增加[紧凑时间轴](../ui/timeline.js)，按本地自然日从 00:00 到 24:00 展示。拖两端调整范围，拖中间平移，点彩条或用方向键选段，回车打开已归档记录。视窗只保留在内存中，缩放不影响统计。「时间记录」保留原有活跃时段和全天切换。应用构成和 AI 活动抽样沿用原有记录详情，未增加采集或存储。
+**2026-12-29 首页时间轴（已并入 `main`：`f752ea2`）**　按后续需求，今日累计投入下方增加[紧凑时间轴](../ui/timeline.js)，按本地自然日从 00:00 到 24:00 展示。拖两端调整范围，拖中间平移，点彩条或用方向键选段，回车打开已归档记录。视窗只保留在内存中，缩放不影响统计。「时间记录」保留原有活跃时段和全天切换。应用构成和 AI 活动抽样沿用原有记录详情，未增加采集或存储。
 
-**2026-12-29 运行控制台**　保留上轮窗口和首页改动，工作树新增侧栏独立页面，也可从「陪伴设置 → 数据与诊断」进入。按会话开始时间查各轮观察和提醒，使用方法见 [README](../README.md#运行控制台)。本地上限 600 条，旧版日志不导入，清理时一并删除。模型仅返回活动类别和依据类别用于诊断，未提供时不推测，非白名单模型名称隐藏。诊断从未写入专注账本，不参与同步或分享。尚未提交、合并或出包。
+**2026-12-29 运行控制台（已并入 `main`：`f752ea2`，观察详情见 `aeb95b5`）**　新增侧栏独立页面，也可从「陪伴设置 → 数据与诊断」进入。按会话开始时间查各轮观察和提醒，使用方法见 [README](../README.md#运行控制台)。本地上限 600 条，清理时一并删除旧版日志。诊断从未写入专注账本，不参与同步或分享。
 
-**2026-12-29 单次专注视觉反馈**　保留上轮全部未提交改动，新增 8 种单次专注主题（[ui/focus.js](../ui/focus.js)、[ui/focus.css](../ui/focus.css)）与统一双层进度计算（[ui/core.js](../ui/core.js) `focusProgress` / `focusClock` / `focusPrefs`），默认自然山水风格日行轨迹。陪伴设置新增「专注外观」页（含缩略图、即时预览、时间显示、主窗进度、顶部浮条与过渡动画偏好），偏好持久化于 `prefs.focus`，计时中轻量切换不重置。顶部原生浮条（[Island.xaml](../Island.xaml)、[Island.xaml.cs](../Island.xaml.cs)）收起态即细双色进度条、不增加高度，悬停/点击展开显示时间、任务与操作；阶段变化仅视觉呈现、无声无弹窗不抢焦点；达标保持满格并支持超时继续，无时长目标正计时且不虚构百分比；偏离提醒与既有提醒偏好独立保留且不影响投入进度。跨次长期养成与更远期的 AI Agent 自创主题仅标明于 [路线图](ROADMAP.md)，本轮未开发。尚未提交、合并或出包。
+**2026-12-29 单次专注视觉反馈（已并入 `main`：`f752ea2`）**　新增 8 种单次专注主题（[ui/focus.js](../ui/focus.js)、[ui/focus.css](../ui/focus.css)）与统一双层进度计算（[ui/core.js](../ui/core.js) `focusProgress` / `focusClock` / `focusPrefs`），默认自然山水风格日行轨迹。陪伴设置新增「专注外观」页（含缩略图、即时预览、时间显示、主窗进度、顶部浮条与过渡动画偏好），偏好持久化于 `prefs.focus`，计时中轻量切换不重置。顶部原生浮条（[Island.xaml](../Island.xaml)、[Island.xaml.cs](../Island.xaml.cs)）收起态即细双色进度条、不增加高度，悬停/点击展开显示时间、任务与操作；阶段变化仅视觉呈现、无声无弹窗不抢焦点；达标保持满格并支持超时继续，无时长目标正计时且不虚构百分比；偏离提醒与既有提醒偏好独立保留且不影响投入进度。跨次长期养成与更远期的 AI Agent 自创主题仅标明于 [路线图](ROADMAP.md)，尚未立项开发。
 
 ## 去哪里改
 
