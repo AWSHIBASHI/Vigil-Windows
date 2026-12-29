@@ -1,4 +1,8 @@
-# Vigil Dev 0.1 ｜ Windows 开发副本
+# Vigil Dev ｜ Windows 开发版
+
+[项目状态与交接](docs/PROJECT_STATE.md) · [开发约定](AGENTS.md) · [决策记录](docs/DECISIONS.md) · [路线图](docs/ROADMAP.md) · [构建与验证](#构建与验证)
+
+Vigil 用于专注计时、目标管理和复盘。可以只在本机使用，也可以按需启用 AI 陪伴、个人云同步或伙伴共学。源码版本见 [Vigil.csproj](Vigil.csproj)，本地已有的可执行文件可能来自上一次打包。
 
 **开发版专用**　日常版仍在相邻的 Vigil-Companion 文件夹。本版的进程名、单实例标识、托盘名称、WebView2 目录和本地记录独立。两个版本共用本机 Ollama 和 GPU，避免同时开启 AI 观察。只有开发版带 DEV 标记。启动前复制的文件校验值记录在 baseline.sha256。
 
@@ -6,20 +10,16 @@
 
 这是一个独立的 Windows 体验版，灵感来自 [ccmilu/Vigil](https://github.com/ccmilu/Vigil)。项目从空目录开始实现，不加载同级 Windows 原型的代码、配置、密钥或数据库。
 
-双击本目录的 **VigilDev.exe**。当前电脑已具备程序所需的 .NET 8 Desktop Runtime（x64）和 Microsoft Edge WebView2 Runtime。程序没有设置开机自启。
-
-![开始页](artifacts/home.png)
+已有开发包可双击 **VigilDev.exe**。框架依赖版需要 Windows x64、.NET 10 Desktop Runtime 和 Microsoft Edge WebView2 Runtime。从源码运行见下方开发指引。
 
 ## 第一次用，先试一件小事
 
 1. 写一个容易判断是否完成的目标，如“从两篇文章中摘出三个访谈问题”。点时长选择 5 分钟或自定义分钟数。想连续记录可以选“不设时长”。
-2. 初始为仅计时。想试实时判断，先启动 Ollama，确认右上角显示本地模型就绪，按需点“AI 陪伴”并确认。你也可以在“陪伴设置”中选用可用的视觉模型。
+2. 初始为仅计时。需要实时判断时，在陪伴设置中选择本机 Ollama 视觉模型或配置云端 API。点“AI 陪伴”，阅读本次数据使用说明后确认。
 3. 点“开始专注”，切换到工作窗口。悬停屏幕顶部的小窗查看任务、时间和控制按钮，点时间回到主窗口。达到预计时间只提示一次，计时继续。小窗关闭时，在主窗口查看提示。
 4. 临时中断可以暂停。换任务点“切换任务”，旧任务先保存为待复盘，新任务默认仅计时。已经保存的任务可以通过“再做一次”填入原名称和预计时长。
-5. 结束后选进度、写备注。想让本机模型提供复盘问题，点“本地 AI 复盘”，等问题出现后保存。直接关闭复盘框也会保留时间记录。
+5. 结束后可以补充进度和备注，或在时间记录里稍后编辑。
 6. 在“时间记录”里修改名称、补记进度、删除记录。在“每日复盘”里查看同名任务的累计投入和近七天变化。点击柱形图的某一天可切换日期。
-
-![顶部小窗](artifacts/island.png)
 
 **计时是按你开始和切换的任务归属的。** 自动分析只用于提醒。没有开始任务的时间不会自动分类。正在计时期间关掉主窗口，程序会留在系统托盘。右键托盘可退出。退出时未结束的任务在下次打开时保持暂停，恢复到最近一次保存点，通常相差数秒。
 
@@ -30,25 +30,36 @@
 - 预计时长和实际投入相差超过 20% 时，会给出可供反思的问题。时间差无法单独衡量任务效率或质量。
 - 覆盖一天的记录需要自己开始、切换和结束任务。建议对同一任务沿用相同名称，避免把不同内容都命名为“工作”。
 
-## 本地 AI 和数据
+## AI 和个人数据
 
-本版连接本机 Ollama 的 127.0.0.1 端口 11434。启动时会读取模型列表。视觉模型不可用时，仍可使用计时、记录和统计。
+本机模式使用 Ollama。云端 AI 会将所选功能需要的内容发送给模型服务商，其中实时观察可能包含屏幕缩略图和任务名称。请在打开敏感内容前停止观察。模型不可用时仍可计时、记录和统计。
 
-开启本次观察后，在其他应用工作时，约每 30 秒读取一次主屏幕，缩小后连同任务名称交给本机模型。暂停、锁屏、无输入达到阈值、结束或停止观察后不再发起新截图。请先停止观察再打开敏感内容。图像仅在内存中处理，Vigil 不写入截图文件。模型服务本身的日志和处理策略由它的配置决定。
+开发版数据根目录为 `%LocalAppData%\VigilCompanionDev`。当前资料目录由 `CloudProfiles.Resolve` 决定，恢复后可能切换。请勿公开本地记录、任务文件、日志、API Key 或恢复密钥。个人云同步、伙伴分享和云端 AI 各有自己的设置与授权范围。
 
-两次连续判断偏离才轻提醒，提醒至少间隔 3 分钟。点“与任务有关”可压下这次提示，直到模型重新判断相关或观察阶段重置。模型可能误判，也可能漏掉短暂偏离。单独点 AI 复盘时，仅将任务名、计划、实际用时、进度和备注发送给所选本机模型，结果供参考。
+## 运行控制台
 
-任务名、起止时间、无输入区间、判断标签及时间、提醒与纠正、复盘内容保存在 `%LocalAppData%\VigilCompanionDev\sessions.json`，为本机明文。删除记录会更新该文件。若要备份，请先完全退出程序。
+从侧栏「运行控制台」或「陪伴设置 → 数据与诊断」打开。窄窗侧栏使用终端图标，悬停可查看名称。打开页面只读取本机诊断，不做连通性测试。
 
-## 复现构建和验证
+- 「运行日志」按时间、模块、级别和会话开始时间组合筛选。未专注时仅记录软件运行事件。相同的账本保存结果在五分钟内合并。
+- 「AI 判断」按轮次展示观察摘要、模型依据与提醒结果。依据只接受模型返回的固定类别。未提供的依据、跳过、缓存命中和观察关闭分别显示。提醒指应用已生成提示，角落卡片由系统决定是否显示。
+- 「系统状态」结合当前开关与最近记录。历史结果不保证此刻可连接。「异常诊断」同时显示错误和恢复。
+- 当前资料目录下的 `runtime.json` 最多保留最近 600 条，独立于账本、云副本与伙伴数据。诊断写入失败时保留内存记录。导出生成新的 JSON 文件，包含全部留存记录及时间，非预设模型名可能隐藏。清理会移除本机运行历史和旧版 `diag.log`，不会删除已导出的文件。
 
-在项目目录下用 PowerShell 执行以下命令。Node.js 仅用于运行逻辑测试。发布的是依赖本机运行时的 Windows x64 单文件程序。
+## 构建与验证
 
-```powershell
-node --test tests/time.test.cjs
-dotnet publish -c Release -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableSingleFileAnalyzer=false --self-contained false -o ./release
-Start-Process -FilePath ./release/VigilDev.exe -ArgumentList '--verify' -WindowStyle Hidden -Wait
-Start-Process -FilePath ./release/VigilDev.exe -ArgumentList '--check-model' -WindowStyle Hidden -Wait
-```
+在此仓库根目录打开 PowerShell。开发需要 .NET 10 SDK、Node.js（本次使用 24）、WebView2 Runtime 和交互式 Windows 桌面。首次构建需要还原 NuGet 依赖。日常检查不需要配置模型或真实账号。
 
-界面验证只使用独立测试状态，输出到 artifacts。模型验证只使用内置虚构内容，结果写入 model-check.txt。两项测试均不采集真实桌面。尚未做长时间真实工作和多显示器验证。
+| 目的 | 命令 | 范围 |
+| --- | --- | --- |
+| 日常验收 | `.\scripts\check.cmd` | 全部 `tests/*.test.cjs`、Release 构建、`--self-test`、`--verify`。结果在 `bin\daily\artifacts\`。 |
+| 同步、恢复、伙伴改动 | `.\scripts\check.cmd -Workspace` | 增加同级 `Vigil-Sync/Tests`、`Vigil-VaultTests` 和 `Vigil-IntegrationTests`，需完整工作区。 |
+| 暂时跳过界面 | `.\scripts\check.cmd -SkipUiVerify` | 保留构建和自检，交付时标明未验证 UI。 |
+| 单独跑前端 | `node --test tests/time.test.cjs tests/partner.test.cjs` | 计时、任务、伙伴等纯逻辑。 |
+| 旧中继维护 | `node relay/test.mjs` | 仅验证旧协议，独立于 v2 服务。 |
+| 运行开发版 | `dotnet run --project Vigil.csproj` | 正常启动，会访问开发版真实资料。 |
+
+`check.cmd` 调用 `verify.cmd -CheckOnly`。自检用临时数据，UI 检查用测试场景。看 `checks.txt` 和对应 PNG，确认改动页面的文字、布局和交互。每行依次记录页面、计时状态、记录数、弹窗状态、视口宽高、内容宽度、设备像素比和检查结果。检查覆盖横向溢出、首页布局、窗口还原及部分工作流。缩放场景使用 WebView2 150% 页面缩放，仍需在真实高 DPI 屏幕上复核。
+
+### 打包
+
+仅在需要生成开发包时运行 `.\scripts\verify.cmd`。它会发布单文件到 `release` 或备用目录，验证产物并在根目录程序未运行时替换 `VigilDev.exe`。界面结果输出到 `artifacts\`。同步相关版本可加 `-Workspace`。打包不会部署服务或分发给用户。

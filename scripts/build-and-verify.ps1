@@ -1,4 +1,7 @@
-﻿param(
+﻿[CmdletBinding()]
+param(
+    [switch]$CheckOnly,
+    [switch]$Workspace,
     [switch]$SkipUiVerify
 )
 
@@ -7,53 +10,73 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 
 Write-Host ''
-Write-Host '=== Vigil Dev 一键验收与打包 ===' -ForegroundColor Cyan
+if ($CheckOnly) {
+    Write-Host '=== Vigil Dev 日常检查（不发布） ===' -ForegroundColor Cyan
+} else {
+    Write-Host '=== Vigil Dev 一键验收与打包 ===' -ForegroundColor Cyan
+}
 
 # 1. 第 1 层：前端核心逻辑单元测试
-Write-Host '[1/4] 运行前端单元测试 (tests/time.test.cjs)...'
-node --test tests/time.test.cjs
+Write-Host '[1/4] 运行前端单元测试...'
+$testFiles = @(Get-ChildItem -LiteralPath tests -File -Filter '*.test.cjs' | ForEach-Object { $_.FullName })
+if (!$testFiles.Count) { throw '未找到前端单元测试。' }
+node --test @testFiles
 if ($LASTEXITCODE -ne 0) {
-    Write-Error '前端单元测试失败，已中止打包。'
+    Write-Error '前端单元测试失败。'
     exit 1
 }
 
-# 2. 检查当前程序是否在运行（不强杀用户正在进行的专注计时）
-$running = @(Get-Process VigilDev -ErrorAction SilentlyContinue)
-$runningPaths = @($running | ForEach-Object { try { $_.Path.ToLowerInvariant() } catch { '' } } | Where-Object { $_ -ne '' })
-$rootExePath = (Join-Path $root 'VigilDev.exe').ToLowerInvariant()
-$rootLocked = $runningPaths -contains $rootExePath
+if ($Workspace) {
+    Write-Host '运行同步服务、保险库和跨项目集成测试...'
+    dotnet test ../Vigil-Sync/Tests/Tests.csproj -c Release
+    if ($LASTEXITCODE -ne 0) { throw '同步服务测试失败。' }
+    dotnet run --project ../Vigil-VaultTests/Vigil-VaultTests.csproj -c Release
+    if ($LASTEXITCODE -ne 0) { throw '保险库测试失败。' }
+    dotnet run --project ../Vigil-IntegrationTests/Integration.csproj -c Release
+    if ($LASTEXITCODE -ne 0) { throw '集成测试失败。' }
+}
 
-$candidates = @(
-    (Join-Path $root 'release'),
-    (Join-Path $root 'release-pending'),
-    (Join-Path $root 'release-next')
-)
-$outDir = $null
-foreach ($cand in $candidates) {
-    $candExe = (Join-Path $cand 'VigilDev.exe').ToLowerInvariant()
-    if (-not ($runningPaths -contains $candExe)) {
-        $outDir = $cand
-        break
+function Get-PublishDirectory {
+    param([string[]]$runningPaths)
+    $candidates = @(
+        (Join-Path $root 'release'),
+        (Join-Path $root 'release-pending'),
+        (Join-Path $root 'release-next')
+    )
+    foreach ($cand in $candidates) {
+        $candExe = (Join-Path $cand 'VigilDev.exe').ToLowerInvariant()
+        if (-not ($runningPaths -contains $candExe)) {
+            return $cand
+        }
     }
-}
-if (-not $outDir) {
-    $outDir = Join-Path $root ("release-" + (Get-Date -Format 'yyyyMMddHHmmss'))
-}
-if ($running.Count -gt 0) {
-    Write-Host "提示：检测到 VigilDev.exe 正在运行，将安全编译到未占用的目录 $outDir 以免打断计时。" -ForegroundColor Yellow
+    return Join-Path $root ("release-" + (Get-Date -Format 'yyyyMMddHHmmss'))
 }
 
-# 3. 编译单文件发布包
-Write-Host "[2/4] 编译单文件发布包 -> $outDir ..."
-dotnet publish -c Release `
-    -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:EnableSingleFileAnalyzer=false `
-    --self-contained false `
-    -o $outDir
-if ($LASTEXITCODE -ne 0) {
-    Write-Error 'dotnet publish 编译失败，已中止打包。'
-    exit 1
+# 日常构建与发布包分开，避免覆盖开发版或已验收的文件。
+if ($CheckOnly) {
+    $outDir = Join-Path $root 'bin\daily'
+    $workDir = $outDir
+    Write-Host "[2/4] 编译桌面端 -> $outDir ..."
+    dotnet build Vigil.csproj -c Release -o $outDir
+    if ($LASTEXITCODE -ne 0) { throw '桌面端构建失败。' }
+} else {
+    $workDir = $root
+    $running = @(Get-Process VigilDev -ErrorAction SilentlyContinue)
+    $runningPaths = @($running | ForEach-Object { try { $_.Path.ToLowerInvariant() } catch { '' } } | Where-Object { $_ -ne '' })
+    $rootExePath = (Join-Path $root 'VigilDev.exe').ToLowerInvariant()
+    $rootLocked = $runningPaths -contains $rootExePath
+    $outDir = Get-PublishDirectory $runningPaths
+    Write-Host "[2/4] 编译单文件发布包 -> $outDir ..."
+    dotnet publish -c Release `
+        -p:PublishSingleFile=true `
+        -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:EnableSingleFileAnalyzer=false `
+        --self-contained false `
+        -o $outDir
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error 'dotnet publish 编译失败，已中止打包。'
+        exit 1
+    }
 }
 
 $exe = Join-Path $outDir 'VigilDev.exe'
@@ -64,9 +87,17 @@ if (-not (Test-Path $exe)) {
 
 # 4. 第 1 层：C# 后端安全与前置规则自检
 Write-Host '[3/4] 运行后端安全与规则自检 (--self-test)...'
-$selfTestFile = Join-Path $root 'self-test.txt'
+function Invoke-VigilCheck([string]$Mode) {
+    $process = Start-Process -FilePath $exe -ArgumentList $Mode -WorkingDirectory $workDir -WindowStyle Hidden -PassThru
+    if (!$process.WaitForExit(120000)) {
+        $process.Kill()
+        throw "$Mode 检查超时。"
+    }
+    if ($process.ExitCode -ne 0) { throw "$Mode 退出码 $($process.ExitCode)" }
+}
+$selfTestFile = Join-Path $workDir 'self-test.txt'
 if (Test-Path $selfTestFile) { Remove-Item $selfTestFile -Force }
-Start-Process -FilePath $exe -ArgumentList '--self-test' -WorkingDirectory $root -WindowStyle Hidden -Wait
+Invoke-VigilCheck '--self-test'
 if (-not (Test-Path $selfTestFile)) {
     Write-Error '后端自检未生成结果文件，验收失败。'
     exit 1
@@ -74,7 +105,7 @@ if (-not (Test-Path $selfTestFile)) {
 $selfRes = (Get-Content $selfTestFile -Raw).Trim()
 Remove-Item $selfTestFile -Force -ErrorAction SilentlyContinue
 Write-Host "      自检结果：$selfRes"
-if (-not $selfRes.StartsWith('PASS')) {
+if ($selfRes -notmatch '^PASS ([1-9][0-9]*)/\1$') {
     Write-Error "后端自检未通过：$selfRes"
     exit 1
 }
@@ -82,22 +113,31 @@ if (-not $selfRes.StartsWith('PASS')) {
 # 5. 第 2 层：UI 端到端自动渲染与布局溢出校验
 if (-not $SkipUiVerify) {
     Write-Host '[4/4] 运行全界面端到端验证 (--verify)...'
-    Start-Process -FilePath $exe -ArgumentList '--verify' -WorkingDirectory $root -WindowStyle Hidden -Wait
-    $errFile = Join-Path $root 'artifacts\error.txt'
+    $errFile = Join-Path $workDir 'artifacts\error.txt'
+    $checksFile = Join-Path $workDir 'artifacts\checks.txt'
+    foreach ($file in @($errFile, $checksFile)) {
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
+    }
+    Invoke-VigilCheck '--verify'
     if (Test-Path $errFile) {
         $errText = Get-Content $errFile -Raw
         Write-Error "UI 验证发生异常：$errText"
         exit 1
     }
-    $checksFile = Join-Path $root 'artifacts\checks.txt'
     if (-not (Test-Path $checksFile)) {
         Write-Error 'UI 验证未产出 artifacts/checks.txt。'
         exit 1
     }
-    $lines = Get-Content $checksFile | Where-Object { $_.Trim() -ne '' }
-    if ($lines.Count -lt 10) {
-        Write-Error "UI 验证条目不足（预期 >=10，实际 $($lines.Count)）。"
-        exit 1
+    $lines = @(Get-Content $checksFile -Encoding utf8 | Where-Object { $_.Trim() -ne '' })
+    $expected = 'home','tasks','tasks_decompose','live','done','log','review','settings','settings_cloud','onboarding','manual','partner','compact'
+    $expected += 'tasks_wide','live_compact','live_max','enlarged','maximized','restored','zoom150','empty','presets','preset_live'
+    $expected += 'timeline_day','timeline_zoom','timeline_record'
+    $expected += 'runtime_idle','runtime_compact','runtime_ai','runtime_status','runtime_fault','runtime_clear'
+    $expected += 'focus_before','focus_after','focus_settings','focus_sun','focus_boat','focus_hike','focus_sky'
+    $expected += 'focus_ring','focus_steps','focus_plain','focus_plant','focus_paused','focus_overtime','focus_extended','focus_hidden','focus_free'
+    $actual = @($lines | ForEach-Object { ($_ -split ' ')[0] })
+    foreach ($name in $expected) {
+        if ($name -notin $actual) { throw "UI 验证缺少场景 $name" }
     }
     foreach ($line in $lines) {
         Write-Host "      $line"
@@ -106,11 +146,16 @@ if (-not $SkipUiVerify) {
             exit 1
         }
     }
+    Write-Host "UI 结果：$checksFile"
 } else {
     Write-Host '[4/4] 已跳过 UI 验证 (-SkipUiVerify)。' -ForegroundColor Yellow
 }
 
 # 6. 门禁全通过：安全更新根目录可执行程序
+if ($CheckOnly) {
+    Write-Host '所选检查通过，未发布或替换 VigilDev.exe。' -ForegroundColor Green
+    return
+}
 if (-not $rootLocked) {
     Copy-Item -Force $exe (Join-Path $root 'VigilDev.exe')
     Write-Host ''

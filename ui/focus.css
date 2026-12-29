@@ -1,0 +1,106 @@
+/* 单次专注 */
+.hero.hero-live,#fxPreview,.fx-thumb{background:#e8f2eb}
+.hero-live::before{display:none}
+.hero-live .hero-top,.hero-live .ctrl-wrap{position:relative;z-index:1}
+.hero-live .hero-top{justify-content:flex-end}
+.hero-live #aiLine,.fx-open{background:#f5faf5eb;border-radius:14px;padding:5px 10px}
+.fx-open{font-size:13px;color:var(--accent);margin-right:auto}
+.hero-live .hero-top .fx-open:hover{background:white}
+.hero-live .live-meta{flex-basis:150px}
+.hero-live .control{flex-wrap:wrap}
+.hero-live .live-btns{max-width:100%}
+.fx-stage{
+ --fx-dark:#14634f;--fx-soft:#88c6ae;--fx-track:#bfd4ca;
+ flex:1;display:flex;align-items:center;min-height:165px;isolation:isolate;position:relative;
+}
+.fx-stage.fx-paused{--fx-dark:#536e68;--fx-soft:#a1bcb3}
+.fx-art{position:absolute;right:0;top:0;height:100%;width:64%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 28%)}
+.hero-live .fx-stage{position:static;isolation:auto}
+.hero-live .fx-art{width:65%;height:100%;mask-image:linear-gradient(90deg,transparent,#000 29%)}
+.fx-copy{width:46%;min-width:0;color:#224f42}
+.fx-copy .kicker{color:#396957;font-size:clamp(14px,1.3vw,23px);letter-spacing:.04em}
+.fx-copy .count{font-size:clamp(34px,min(9cqw,12vh),142px);letter-spacing:-.048em;line-height:1.22;white-space:nowrap}
+.fx-stage[data-clock=quiet] .count{font-size:clamp(26px,4cqw,78px);letter-spacing:.04em}
+.fx-caption{font-size:clamp(12px,1.25cqw,19px);color:#40695a;margin-top:14px}
+.fx-caption:empty,.kicker:empty{display:none}
+.fx-meter{display:block;fill:var(--fx-track,#bfd4ca)}
+.fx-ahead{fill:var(--fx-soft,#88c6ae)}
+.fx-spent{fill:var(--fx-dark,#14634f)}
+[data-layers=single] .fx-ahead,[data-bar=single] .fx-ahead{display:none}
+.fx-line{width:93%;height:clamp(6px,.68cqw,12px);border-radius:20px;margin-top:18px;box-shadow:inset 0 0 0 1px rgba(20,99,79,.10)}
+.fx-stage[data-theme=plain] .fx-copy{margin:auto;text-align:center;width:70%}
+.fx-stage[data-theme=plain] .kicker{justify-content:center}
+.fx-stage[data-theme=plain] .fx-line{margin-inline:auto;width:72%}
+.fx-stage[data-theme=ring],.fx-stage[data-theme=steps]{justify-content:space-between;gap:4%}
+.fx-ring{width:clamp(132px,min(26cqw,26vh),248px);height:auto;aspect-ratio:1;flex-shrink:0;margin-inline:auto}
+.fx-steps{width:min(48%,430px);height:auto;aspect-ratio:400/72;flex-shrink:0;margin-inline:auto}
+.fx-ring circle{fill:none;stroke:var(--fx-track);stroke-width:15}
+.fx-ring .fx-ahead{stroke:var(--fx-soft);stroke-dasharray:1}
+.fx-ring .fx-spent{stroke:var(--fx-dark);stroke-dasharray:1}
+.fx-check{fill:none;stroke:var(--fx-dark);stroke-width:6;stroke-linecap:round;opacity:0}
+.fx-done .fx-check{opacity:1}
+.fx-stage[data-motion=normal] .fx-ahead{transition:transform .6s ease-out,stroke-dashoffset .6s ease-out}
+.fx-stage[data-motion=subtle] .fx-ahead{transition:transform .25s ease-out,stroke-dashoffset .25s ease-out}
+.fx-arrival[data-motion=normal] .kicker{animation:fx-arrive 1.4s ease-out}
+@keyframes fx-arrive{from{color:#975425}to{color:#396957}}
+.settings-tabs{flex-wrap:wrap}
+.fx-settings{container:appearance / inline-size}
+.fx-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.fx-title h2{margin:0}
+.fx-title small,.fx-settings p{color:var(--ink-secondary);font-size:12px}
+#fxPreview{border-radius:14px;overflow:hidden;position:relative}
+#fxPreview .fx-stage{min-height:clamp(116px,15.5cqw,228px);padding:14px 4%}
+#fxPreview .count{font-size:clamp(24px,4.8cqw,76px)}
+#fxPreview .fx-caption{font-size:12px;margin-top:7px}
+#fxPreview .fx-stage .fx-line{margin-top:8px;height:6px}
+#fxPreview .kicker{font-size:13px}
+#fxPreview .fx-ring{width:clamp(88px,13cqw,148px)}
+#fxPreview .fx-steps{width:min(46%,320px)}
+.fx-bar{width:24%;height:9px;background:#cfdfd7;border:1px solid #35554d;border-radius:8px;overflow:hidden;position:absolute;top:7px;left:38%}
+.fx-bar.fx-bar-plain{width:17%;left:41.5%;background:#265146}
+#fxPreview .fx-bar .fx-line{height:100%;width:100%;margin:0;border-radius:0;box-shadow:none}
+.fx-options{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin:10px 0}
+.fx-choice{font-size:13px;padding:6px 10px;border-radius:9px;color:var(--ink-secondary)}
+.fx-options .fx-choice{display:block;min-width:0;padding:4px 4px 5px;border:1px solid var(--border-subtle);border-radius:11px;font-size:12px}
+.fx-thumb{width:100%;min-height:0;height:clamp(48px,5.4cqw,96px);overflow:hidden;border-radius:7px;margin-bottom:4px}
+.fx-thumb .fx-art{width:100%;mask-image:none}
+.fx-thumb[data-theme=ring],.fx-thumb[data-theme=steps]{justify-content:center;padding:5px 8px}
+.fx-thumb .fx-ring{height:84%;width:auto}
+.fx-thumb .fx-steps{width:86%;height:auto}
+.fx-thumb .fx-copy{display:none}
+.fx-thumb[data-theme=plain] .fx-copy{display:block;width:100%}
+.fx-thumb .fx-copy .kicker,.fx-thumb .fx-caption{display:none}
+.fx-thumb .fx-copy .count{font-size:15px}
+.fx-thumb .fx-copy .fx-line{margin-top:4px;height:3px;box-shadow:none}
+.fx-choice:hover{background:#eaf3ed}
+.fx-choice[aria-pressed=true]{color:var(--accent);font-weight:650;background:#e4f2e9;box-shadow:inset 0 0 0 1px #41846d;border-color:#41846d}
+.fx-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px 3%;margin:10px 0 8px}
+.fx-option{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;flex-wrap:wrap}
+.fx-option div{background:#f1f5f2;border-radius:10px;padding:3px;display:flex}
+@container appearance (max-width:745px){
+ .fx-options{grid-template-columns:repeat(4,1fr)}
+ .fx-thumb{height:54px}
+ .fx-choice{padding:5px 8px}
+}
+@container appearance (max-width:580px){
+ .fx-controls{grid-template-columns:1fr}
+ #fxPreview .fx-caption{display:none}
+}
+@container workspace (min-width:1500px){
+ .fx-open{font-size:clamp(14px,.95vw,18px);padding:7px 14px}
+ .hero-live .control{padding:clamp(10px,1vw,18px) clamp(14px,1.4vw,24px)}
+ .hero-live .live-btns{gap:10px}
+ .hero-live .live-btns .light,.hero-live .live-btns .btn-end{min-height:42px;padding:9px 18px}
+}
+@container workspace (max-width:600px){
+ .hero-live .live-meta{flex-basis:100%}
+ .hero-live .live-btns{gap:2px}
+ .fx-caption{line-height:1.6}
+}
+@media(max-height:670px){
+ .hero-live .fx-stage{min-height:124px}
+ .fx-caption,.fx-line{margin-top:9px}
+}
+@media(prefers-reduced-motion:reduce){
+ .fx-stage .fx-ahead,.fx-stage .kicker{transition:none!important;animation:none!important}
+}

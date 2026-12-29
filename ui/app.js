@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id),post=(type,data={})=>window.chrome.webview.postMessage({type,...data})
 const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
 const paths={
+ runtime:'M3 5H21V19H3Z M6 10L9 12L6 14 M12 14H17',
  home:'M3 10 12 3 21 10V20H15V14H9V20H3Z',
  tasks:'M9 6H20M9 12H20M9 18H20 M4 6h.01M4 12h.01M4 18h.01',
  log:'M4 4V9H9 M4 9A9 9 0 1 1 3 14 M12 7V12L16 14',
@@ -195,7 +196,7 @@ function scenery(){
    let y=190+rand()*90,x=450+rand()*440
    water+='<path stroke="'+(Math.abs(x-645)<35?'#ffdf9f':'#eff5e7')+'" opacity=".55" d="M'+x+' '+y+'h'+(rand()*32)+'"/>'
  }
- return `<svg class="land" viewBox="0 0 900 310" preserveAspectRatio="none" aria-hidden="true">
+ return `<svg class="land" viewBox="0 0 900 310" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
  <defs>
  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#bedbd6"/><stop offset=".53" stop-color="#fae8c8"/><stop offset="1" stop-color="#97c4bc"/></linearGradient>
  <linearGradient id="mist"><stop stop-color="#e5f1e9"/><stop offset=".3" stop-color="#e3f1e8" stop-opacity=".97"/><stop offset=".59" stop-color="#e4f0e8" stop-opacity=".15"/><stop offset=".85" stop-color="#e4f0e8" stop-opacity="0"/></linearGradient>
@@ -213,7 +214,7 @@ function scenery(){
  <g stroke="#385e54" stroke-width="2.1" stroke-linecap="round" fill="none"><path d="M556 57q8-2 13 5 2-8 11-9M593 38q5-1 9 4 2-5 8-6M534 51q5-1 8 4 2-6 7-7"/></g>
  <path fill="url(#mist)" d="M0 0H900V310H0Z"/></svg>`
 }
-const scene=scenery(),pages={home:'今日专注',tasks:'目标待办',log:'时间记录',review:'每日复盘',partner:'结伴共学',settings:'陪伴设置'}
+const scene=scenery(),pages={runtime:'运行控制台',home:'今日专注',tasks:'目标待办',log:'时间记录',review:'每日复盘',partner:'结伴共学',settings:'陪伴设置'}
 const tones=['#2E7E64','#C9893F','#5A8CAF','#8C6E99','#739B52']
 const appPalette=['#2E7E64','#5A8CAF','#C9893F','#8C6E99','#739B52','#BE6A5C']
 const color=t=>tones[Array.from(t).reduce((a,c)=>a+c.charCodeAt(0),0)%tones.length]
@@ -263,6 +264,13 @@ function updateRailUI(){
  const collapsed=railManual===null?narrow:railManual
  aside.classList.toggle('rail-compact',collapsed)
  aside.classList.toggle('rail-force-open',railManual===false)
+ const toggle=aside.querySelector('.rail-toggle')
+ if(toggle){
+  const label=collapsed?'展开侧栏':'收起侧栏'
+  toggle.title=label
+  toggle.setAttribute('aria-label',label)
+  toggle.querySelector('.nav-lbl').textContent=label
+ }
 }
 window.addEventListener('resize',updateRailUI)
 
@@ -305,20 +313,18 @@ function dateLabel(t){const d=new Date(t);return (d.getMonth()+1)+' 月 '+d.getD
 function duration(){return plan?plan+' 分钟':'不设时长'}
 
 function heading(){
- const isRail=railManual===null?window.innerWidth<960:railManual
  let n=k=>button(k,I(k)+'<span class="nav-lbl">'+pages[k]+'</span>',page===k?'chosen':'','title="'+pages[k]+'"')
  const partnerNav=partnerActive()?n('partner'):''
  $('nav').innerHTML=n('home')+n('tasks')+n('log')+n('review')+partnerNav
  const privText=(window.vigilCloud?.state.enabled?'已开启个人云':'本机记录')+' · '+(data.engine==='cloud'?'云端 AI':'本机 AI')
  const privHtml=esc(privText)
 
- const railTip=isRail?'展开侧栏':'收起侧栏'
  $('foot').innerHTML=(live()&&page!=='home'?button('home',I('clock')+'<span class="nav-lbl" id="mini"></span>','chosen','title="返回进行中的任务"'):'')+
-  n('settings')+
+  n('runtime')+n('settings')+
   button('openManual',I('help')+'<span class="nav-lbl">使用手册</span>','','title="使用手册与注意事项"')+
   '<div class="foot-sep"></div>'+
   button('privacyInfo',I('shield')+'<span class="nav-lbl">'+privHtml+'</span>','privacy-btn','title="'+privText+'（点击查看隐私说明）"')+
-  button('toggleRail',I('sidebar')+'<span class="nav-lbl">'+railTip+'</span>','rail-toggle','title="'+railTip+'" aria-label="'+railTip+'"')
+  button('toggleRail',I('sidebar')+'<span class="nav-lbl"></span>','rail-toggle')
  updateRailUI()
 
  const dates=page==='log'||page==='review'
@@ -332,7 +338,7 @@ function heading(){
  '</div>'
  const dirBtn=page==='tasks'?button('openTaskDir',I('folder')+'目录','dir-icon-btn','title="本地任务目录：'+esc(taskDir||'默认目录')+'（点击打开文件夹）"'):''
  const pPill=page==='home'?partnerPresencePill():''
- const statusBtn=page==='settings'?'':button('settings','<i class="dot '+(badge.ready?'good':'')+'"></i>'+esc(badge.text),'status','title="点击前往 AI 引擎与隐私设置"')
+ const statusBtn=page==='runtime'||page==='settings'||page==='home'&&!observe?'':button('settings','<i class="dot '+(badge.ready?'good':'')+'"></i>'+esc(badge.text),'status','title="点击前往 AI 引擎与隐私设置"')
  $('header').innerHTML='<div class="row"><h1>'+pages[page]+'</h1>'+(page==='home'||page==='partner'?'<span class="date">'+dateLabel(nowDay)+'</span>':'')+'</div>'+
   '<div class="hdr-right">'+(dates?dateCtrl:(pPill+dirBtn+statusBtn))+'</div>'
 }
@@ -355,20 +361,20 @@ function showPrivacyDialog(){
 function firstStepsCard(){
  if(live())return ''
  const picks=pickTodayFirstSteps(taskList,3,todayIsoString())
- if(!picks.length)return ''
+ const empty=taskList.length?'暂时没有可开始的行动。':'还没有目标，先写下一件想做的小事。'
  return `<section class="first-steps">
-  <div class="fs-head"><div class="row"><h2>今日第一步</h2><small>从进行中的目标里挑出最轻的 ${picks.length} 步，先动起来再说</small></div>${button('tasks','全部目标'+I('right'),'link')}</div>
-  <div class="fs-list">${picks.map(p=>`<div class="fs-item">
+  <div class="fs-head"><h2>今天第一步</h2>${button('tasks','全部目标'+I('right'),'link')}</div>
+  ${!picks.length?`<div class="fs-empty"><p>${empty}</p>${button('newTask',I('plus')+'新建目标','light')}</div>`:
+  `<div class="fs-list">${picks.map(p=>`<div class="fs-item">
    <div class="fs-main">
-    ${p.breadcrumb?'<div class="fs-crumb clip">'+esc(p.breadcrumb)+'</div>':''}
-    <div class="fs-title clip">${esc(p.task.title)}</div>
-    ${p.task.firstStep?'<div class="fs-step clip"><span class="arrow">↳</span>第一步：'+esc(p.task.firstStep)+'</div>':''}
+    <div class="fs-title clip" title="${esc([p.breadcrumb,p.task.title].filter(Boolean).join(' · '))}">${esc(p.task.title)}</div>
+    ${p.task.firstStep?'<div class="fs-step clip" title="'+esc(p.task.firstStep)+'"><span class="arrow">↳</span>'+esc(p.task.firstStep)+'</div>':''}
    </div>
    <div class="fs-acts">
     ${button('taskWarmup','先做 5 分钟','light','data-tid="'+esc(p.task.id)+'"')}
     ${button('taskStart','按 '+p.suggestedMin+' 分开始','btn','data-tid="'+esc(p.task.id)+'"')}
    </div>
-  </div>`).join('')}</div>
+  </div>`).join('')}</div>`}
  </section>`
 }
 
@@ -383,15 +389,16 @@ function home(){
     ?`<span class="ai-live-chip"><i class="dot good pulse"></i>${data.engine==='cloud'?'云端陪伴中':'本地陪伴中'}</span>${toggle('ai','',true,'aria-label="停止 AI 陪伴"')}<small id="state"></small>`
     :`${toggle('ai','AI 陪伴',false)}<small id="state" class="hidden"></small>`)
 
- const presetChips=!r?`<div class="idle-tools">
+ const idleTools=!r?`<div class="idle-tools">
   ${!showCrit?button('openCriteria',I('plus')+'添加完成标准','crit-add-btn'):'<span></span>'}
-  <div class="presets-bar">${data.presets.map(p=>button('runPreset','<b>'+esc(p.task)+'</b><span>'+(p.plan?p.plan+' 分':'不限时')+'</span>','chip','data-pid="'+esc(p.id)+'" title="'+(p.criteria?'标准：'+esc(p.criteria):'点击直接开始')+'"')).join('')}${button('managePresets',I('settings')+'管理','preset-mgr-btn','title="管理常用预设"')}</div>
+  ${button('managePresets',I('settings')+'常用预设','preset-mgr-btn')}
  </div>`:''
 
- return `<section class="hero ${r?'hero-live':'hero-idle'}">${scene}
+ return `<div class="${r?'focus-running':'focus-start'}"><section class="hero ${r?'hero-live':'hero-idle'}">${r?'':scene}
   ${r
-   ?`<div><div class="hero-top"><div class="row kicker" id="kicker">${I('clock')} 已投入</div><div id="aiLine">${aiCtrl}</div></div><div class="count" id="timer">00:00:00</div></div>`
-   :`<div class="hero-top"><div class="greet">准备好开始这一段了吗？</div><div id="aiLine">${aiCtrl}</div></div>`}
+   ?`<div class="hero-top">${button('setTabFocus',I('settings')+'专注外观','fx-open')}<div id="aiLine">${aiCtrl}</div></div>
+     ${focusStage(data.prefs.focus,focusProgress(stats(r).spent,r.plan))}`
+   :`<div class="hero-top"><h2 class="greet">开始今天这一段</h2><div id="aiLine">${aiCtrl}</div></div>`}
   <div class="ctrl-wrap">
    <div class="control">${r
     ?`<div class="live-meta"><b class="task clip" title="${esc(r.task)}">${esc(r.task)}</b>${r.criteria?'<small class="clip criteria-tag">标准：'+esc(r.criteria)+'</small>':''}</div>
@@ -400,12 +407,13 @@ function home(){
    </div>
    ${r&&partnerActive()?`<div class="live-priv-row">${button('toggleLivePrivate',I('lock')+(r.privateOnly?'本段仅自己可见 · 不会共享给 TA':'仅自己可见（不共享给 TA）'),'live-priv-btn'+(r.privateOnly?' is-private':''),'title="点击切换本段是否向伴侣隐藏"')}</div>`:''}
    ${!r&&showCrit?`<div class="criteria-row">${I('target')}<input id="criteria" maxlength="120" aria-label="本段完成标准（可选）" placeholder="本段做到什么算完？（可选，例如：读完引言并摘 3 条笔记）" value="${esc(criteria)}">${icon('closeCriteria','close','收起完成标准')}</div>`:''}
-   ${presetChips}
+   ${idleTools}
   </div>
  </section>
- <div id="notice"></div>
- <div id="idleBar"></div>
  ${firstStepsCard()}
+  </div>
+  <div id="notice"></div>
+  <div id="idleBar"></div>
  <div id="daily"></div>`
 }
 
@@ -558,17 +566,24 @@ function logItem(r,from){
  </div>`
 }
 
+function paintFocusTotal(root){
+ const to=shift(nowDay,1),p=period(rows(),nowDay,to)
+ if(!root.updateTimeline){
+  const recent=lastArchivedId&&!live()?button('edit','补写上一段','link','data-id="'+esc(lastArchivedId)+'"'):''
+  root.innerHTML=`<section class="focus-total" aria-label="今日投入时间轴">
+   <div class="row">${I('clock')}今日累计投入<strong></strong></div>
+   <div class="row">${recent}${focusTimeline.markup}${button('log','今日记录'+I('right'),'link')}</div>
+   ${focusTimeline.body}</section>`
+  root.updateTimeline=focusTimeline.mount(root,nowDay,to)
+ }
+ root.querySelector('strong').innerHTML=big(p.spent)
+ root.updateTimeline(p.entries)
+}
 function daily(){
- const isLog=page==='log'
- const from=page==='home'?nowDay:chosen,p=period(rows(),from,shift(from,1))
- const title=page==='home'?'今日记录':'任务明细'
- const recentBar=page==='home'&&lastArchivedId&&!live()?'<div class="note quiet-note"><span>已静默记录刚才的专注，随时可点开补写或回看时间构成。</span><div class="note-acts">'+button('edit','查看详情','link','data-id="'+esc(lastArchivedId)+'"')+button('dismissArchive','知道了','link')+'</div></div>':''
- const entries=p.entries.slice(0,page==='home'?5:undefined)
- const rightBar=page==='home'
-  ?button('log','全部记录'+I('right'),'link')
-  :'<div class="bar-acts">'+button('openOffline',I('plus')+'补记离线学习','btn-offline-add')+button('reviewDate','按任务汇总'+I('right'),'link')+'</div>'
- return recentBar+summary(p,from,isLog)+'<div class="bar"><h2>'+title+'</h2>'+rightBar+'</div>'+
-  (entries.length?'<div class="log-list">'+entries.map(r=>logItem(r,from)).join('')+'</div>':'<div class="panel"><div class="empty" style="padding:8px 0">'+I('stack')+(from===nowDay?'点上方常用预设或写下任务即可开始，结束后可回看时间构成。':'这一天还没有专注记录。')+'</div></div>')+
+ const from=chosen,p=period(rows(),from,shift(from,1))
+ const rightBar='<div class="bar-acts">'+button('openOffline',I('plus')+'补记离线学习','btn-offline-add')+button('reviewDate','按任务汇总'+I('right'),'link')+'</div>'
+ return summary(p,from,true)+'<div class="bar"><h2>任务明细</h2>'+rightBar+'</div>'+
+  (p.entries.length?'<div class="log-list">'+p.entries.map(r=>logItem(r,from)).join('')+'</div>':'<div class="panel"><div class="empty" style="padding:8px 0">'+I('stack')+'这一天还没有专注记录。</div></div>')+
   ((p.idle>=60000||p.awayBreak>=60000)?'<p class="muted" style="margin-top:8px">灰/棕条分别标示无输入与离开时段。'+button('openManualNotes','详见使用手册 →','manual-inline-link')+'</p>':'')
 }
 
@@ -649,12 +664,14 @@ function settings(){
  const testHtml=testState?'<div class="test-res '+(testState.pending?'':testState.ok?'ok':'err')+'">'+esc(testState.message)+'</div>':''
  const tabs=`<div class="settings-tabs" role="tablist">
   ${button('setTabHabits','陪伴习惯','stab'+(settingsTab==='habits'?' chosen':''))}
+  ${button('setTabFocus','专注外观','stab'+(settingsTab==='focus'?' chosen':''))}
   ${button('setTabAi','AI 引擎与隐私','stab'+(settingsTab==='ai'?' chosen':''))}
   ${button('openCloud','我的数据','stab')}
   ${button('setTabData','数据与诊断','stab'+(settingsTab==='data'?' chosen':''))}
   ${button('setTabPartner','双人结伴','stab'+(settingsTab==='partner'?' chosen':''))}
  </div>`
 
+ if(settingsTab==='focus')return tabs+focusSettings()
  if(settingsTab==='habits'){
   const soundOff=!data.prefs.level2Card
   return tabs+`<section class="panel"><h2>陪伴习惯与顶部浮条</h2>
@@ -709,13 +726,15 @@ function settings(){
  </section>
  <section class="panel"><h2>本机数据与脱敏诊断</h2>
   <div class="detail"><div><b>本机存储与隐私</b><p>个人云与结伴分享独立开关，全程不保存截图。${button('openManualPrivacy','详见使用手册 →','manual-inline-link')}</p></div>
-  <div class="row">${button('openDiag','查看诊断日志','btn')}${button('clearDiag','清空日志','btn')}</div></div>
+  <div class="row">${button('runtime','打开运行控制台','btn')}</div></div>
  </section>`
 }
 
 function draw(){
  heading()
- $('view').innerHTML=page==='home'?home():page==='tasks'?tasksPage():page==='log'?'<div id="daily"></div>':page==='review'?review():page==='partner'?partnerPage():settings()
+ $('view').innerHTML=page==='runtime'?runtimePage():page==='home'?home():page==='tasks'?tasksPage():page==='log'?'<div id="daily"></div>':page==='review'?review():page==='partner'?partnerPage():settings()
+ if(page==='runtime')refreshRuntime()
+ if($('fxPreview'))mountFocusSettings()
  paint(true)
 }
 
@@ -730,20 +749,17 @@ function currentState(){
 }
 
 function paint(full=false){
- const r=live(),spent=r?stats(r).spent:0,clock=fmt(spent,true),state=currentState()
- if($('mini'))$('mini').textContent=clock
+ const r=live(),spent=r?stats(r).spent:0,state=currentState()
+ const p=data.prefs.focus,f=focusProgress(spent,r?.plan),clock=focusClock(f,p.clock)
+ reportRuntimeState(r)
+ if($('mini'))$('mini').textContent=clock||(r?.paused?'已暂停':'专注中')
  if($('state'))$('state').textContent=state
- if($('timer')){
-  $('timer').textContent=clock
-  const kEl=$('kicker')
-  if(r&&kEl){
-   const isOver=Boolean(r.plan&&spent>=r.plan)
-   kEl.classList.toggle('is-over',isOver&&!r.paused)
-   const kText=r.paused?'已暂停'
-    :(r.warmupMode&&spent<(r.warmupMin||5)*60000?'5 分钟热身 · 剩余 '+fmt((r.warmupMin||5)*60000-spent,true)
-    :(r.plan?(isOver?safeOvertimeLabel(spent,r.plan):'预计 '+fmt(r.plan)+' · 剩余 '+fmt(r.plan-spent,true)):'已投入 · 不限时'))
-   kEl.innerHTML=I('clock')+kText
-  }
+ if(r&&focusVisible&&$('fxPreview')){
+  updateFocus($('fxPreview').firstElementChild,p,f,r.paused,r.warmupMode)
+  updateBarPreview(f)
+ }
+ if($('timer')&&r&&focusVisible){
+  updateFocus($('timer').closest('.fx-stage'),p,f,r.paused,r.warmupMode)
   const isWarmupPrompt=Boolean(r&&r.warmupMode&&r.warmupNotified&&notifyText)
   const isOverPrompt=Boolean(r&&!r.warmupMode&&r.over&&!vision.nudge&&notifyText)
   let html=''
@@ -765,17 +781,21 @@ function paint(full=false){
   const idleHtml=idleReturn&&r?'<div class="note idle-note">'+I('clock')+'<span>刚才安静了 '+Math.max(1,Math.round((idleReturn.to-idleReturn.from)/60000))+' 分钟，这段时间算在思考/阅读，还是离开/休息？</span><div class="note-acts">'+button('idleWork','算在思考','light')+button('idleBreak','离开/休息','btn')+icon('idleIgnore','close','忽略')+'</div></div>':''
   if($('idleBar')&&$('idleBar').dataset.content!==idleHtml){$('idleBar').dataset.content=idleHtml;$('idleBar').innerHTML=idleHtml}
  }
- if($('daily')&&(full||r)&&!$('daily').contains(document.activeElement))$('daily').innerHTML=daily()
+ if(focusVisible&&$('daily')&&(full||r)){
+  if(page==='home')paintFocusTotal($('daily'))
+  else if(!$('daily').contains(document.activeElement))$('daily').innerHTML=daily()
+ }
  if(page==='review'&&r&&Math.floor(Date.now()/1000)%15===0&&!$('view').contains(document.activeElement))$('view').innerHTML=review()
 
- const overtime=Boolean(r&&r.plan&&spent>=r.plan)
+ const overtime=f.done
  const warmup=Boolean(r&&r.warmupMode)
- const islandMsg=notifyText||(overtime?safeOvertimeLabel(spent,r.plan):'')
+ const islandMsg=vision.nudge?notifyText:overtime?safeOvertimeLabel(spent,r.plan):''
  const info=r?{
-  active:true,show:data.island,task:r.task,paused:r.paused,clock,state,ai:observe,
-  correct:!!vision.nudge,prompt:notifyText,overtime,warmup,
+  active:true,show:data.island,task:r.task,paused:r.paused,clock:clock||focusClock(f,'up'),state,ai:observe,
+  correct:!!vision.nudge,prompt:vision.nudge?notifyText:'',overtime,warmup,
   message:islandMsg,
-  progress:r.plan?Math.min(100,100*spent/r.plan):0
+  session:r.id,plan:f.plan,progress:f.ratio,ahead:f.ahead,bar:p.bar,
+  motion:reducedFocusMotion.matches?'off':p.motion
  }:{active:false}
  const key=JSON.stringify(info)
  if(key!==lastIsland){lastIsland=key;post('island',info)}
@@ -1150,7 +1170,7 @@ function end(){
 function managePresets(){
  function renderList(){
   return '<div class="preset-mgr">'+
-   (data.presets.length?data.presets.map(p=>'<div class="pm-row"><div><b>'+esc(p.task)+'</b><small>'+(p.plan?p.plan+' 分钟':'不设时长')+(p.criteria?' · 标准：'+esc(p.criteria):'')+'</small></div>'+button('delPreset','删除','btn-danger-link','data-pid="'+esc(p.id)+'"')+'</div>').join(''):'<p>暂无常用预设。</p>')+
+   (data.presets.length?data.presets.map(p=>'<div class="pm-row"><div><b>'+esc(p.task)+'</b><small>'+(p.plan?p.plan+' 分钟':'不设时长')+(p.criteria?' · 标准：'+esc(p.criteria):'')+'</small></div>'+button('runPreset','开始','light','data-pid="'+esc(p.id)+'"')+button('delPreset','删除','btn-danger-link','data-pid="'+esc(p.id)+'"')+'</div>').join(''):'<p>暂无常用预设。</p>')+
    '</div><label for="pmTask">新增常用预设</label><input id="pmTask" maxlength="90" placeholder="例如：每日精读一篇英文文献">'+
    '<div class="form-grid"><div><label for="pmPlan">默认分钟数（0 为不限时）</label><input id="pmPlan" type="number" min="0" max="1440" value="30"></div>'+
    '<div><label for="pmCrit">默认完成标准（可选）</label><input id="pmCrit" maxlength="120" placeholder="例如：摘录 3 条关键发现"></div></div>'
@@ -1307,7 +1327,7 @@ function renderManualModal(){
   content=`<div class="manual-grid">
    <div class="manual-card">
     <h4>${I('play')}5 分钟热身起步</h4>
-    <p>从首页「今日第一步」或目标树点击「先做 5 分钟」，降低启动门槛；到点后可一键转为 25 分钟继续。</p>
+    <p>从首页「今天第一步」或目标树点击「先做 5 分钟」，降低启动门槛；到点后可一键转为 25 分钟继续。</p>
    </div>
    <div class="manual-card">
     <h4>${I('pip')}顶部浮条操作</h4>
@@ -1607,10 +1627,13 @@ function onTick(m){
  vision.idle=idle
  advance(r,t,idle,m.app||'')
  if(r.warmupMode&&!r.warmupNotified&&stats(r).spent>=(r.warmupMin||5)*60000){
-  r.warmupNotified=true;r.over=true;notifyText='已经进入状态了，顺着继续还是先停一下？';vision.nudge=false
+  r.warmupNotified=true;r.over=true
+  if(!vision.nudge)notifyText='已经进入状态了，顺着继续还是先停一下？'
  }else if(r.plan&&!r.over&&stats(r).spent>=r.plan){
-  r.over=true;notifyText='到了预计时间。顺着继续，还是先收尾？';vision.nudge=false
+  r.over=true
+  if(!vision.nudge)notifyText='到了预计时间。顺着继续，还是先收尾？'
  }
+ vision.self=m.self
  if(observe&&!idle){
   if(m.self){vision.label='等待切换到工作窗口';vision.streak=0}
   else if(!vision.busy&&t>=vision.next){
@@ -1633,9 +1656,10 @@ function answer(m){
   if(!m.cached)r.events.push({at:t,kind:k})
   if(m.activity)recordActivity(r,t,k,m.activity)
  }
- if(!m.cached&&decision(v,k,t)){
+ const rule=reminderRule(v,m,t,data.prefs.level2Card)
+ if(rule==='已发出轻提醒'){
   notifyText='还在做「'+r.task+'」吗？'+(m.activity?'（当前：'+m.activity+'）':'');v.nudge=true;r.events.push({at:t,kind:'alert'})
- }else if(!m.cached&&shouldEscalate(v,k,t,300000)){
+ }else if(rule.startsWith('持续偏离')){
   const emsg='已持续偏离「'+r.task+'」约 5 分钟。如需切去忙别的事，可在主窗一键拆段。'
   notifyText=emsg;v.nudge=true;r.events.push({at:t,kind:'alert'})
   if(data.prefs.level2Card||data.prefs.level2Sound){
@@ -1643,6 +1667,7 @@ function answer(m){
   }
  }else if(k==='related'&&v.nudge){notifyText='';v.nudge=false}
  save();paint()
+ if(m.round){runtimePost('diagRule',{session:m.session,round:m.round,rule});if(page==='runtime')runtimePost('diag')}
 }
 
 function handle(a,b){
@@ -1665,14 +1690,17 @@ function handle(a,b){
  if(a==='extend10'){
   const r=live()
   if(!r)return
+  r.over=false
   if(r.warmupMode){
    r.warmupMode=false;r.warmupMin=0;r.warmupNotified=false
    safeExtendPlan(r,20*60000,Date.now())
-   r.over=false;notifyText='';vision.nudge=false;save();paint(true)
+   if(!vision.nudge)notifyText=''
+   save();draw()
    toast('已转为 25 分钟专注，顺着继续吧')
   }else{
    safeExtendPlan(r,10*60000,Date.now())
-   r.over=false;notifyText='';vision.nudge=false;save();paint(true)
+   if(!vision.nudge)notifyText=''
+   save();draw()
    toast('已顺延 10 分钟')
   }
   return
@@ -1680,6 +1708,8 @@ function handle(a,b){
  if(a==='logRangeActive'){logRangeMode='active';draw();return}
  if(a==='logRangeFull'){logRangeMode='full';draw();return}
  if(a==='setTabHabits'){settingsTab='habits';draw();return}
+ if(a==='setTabFocus'){settingsTab='focus';navigate('settings');return}
+ if(a==='focusPick'){chooseFocusOption(b);return}
  if(a==='setTabAi'){settingsTab='ai';draw();return}
  if(a==='setTabData'){settingsTab='data';draw();return}
  if(a==='setTabPartner'){settingsTab='partner';draw();return}
@@ -1734,7 +1764,7 @@ function handle(a,b){
  }
  if(a==='taskWarmup'){startFromTask(b.dataset.tid,true);return}
  if(a==='taskStart'){startFromTask(b.dataset.tid,false);return}
- if(a==='newTask'){openTaskEditor(null,'');return}
+ if(a==='newTask'){inputTask();openTaskEditor(null,'');return}
  if(a==='newChildTask'){openTaskEditor(null,b.dataset.tid||'');return}
  if(a==='editTask'){const t=taskList.find(x=>x.id===b.dataset.tid);if(t)openTaskEditor(t);return}
  if(a==='openTaskDir'){post('openTaskDir');return}
@@ -1780,10 +1810,10 @@ function handle(a,b){
  if(a==='preset'){$('minutes').value=b.dataset.min;handle('ok');return}
  if(a==='runPreset'){
   const p=data.presets.find(x=>x.id===b.dataset.pid)
-  if(p){plan=p.plan;begin(p.task,p.plan,p.criteria)}
+  if(p){modal.close();plan=p.plan;begin(p.task,p.plan,p.criteria)}
   return
  }
- if(a==='managePresets'){managePresets();return}
+ if(a==='managePresets'){inputTask();managePresets();return}
  if(a==='delPreset'){
   data.presets=data.presets.filter(x=>x.id!==b.dataset.pid)
   save();modal.close();managePresets();draw();return
@@ -1800,8 +1830,12 @@ function handle(a,b){
  if(a==='directDomestic'){data.cloud.directDomestic=!data.cloud.directDomestic;testState=null;save();draw();return}
  if(a==='engLocal'){switchEngine('local');return}
  if(a==='engCloud'){switchEngine('cloud');return}
- if(a==='openDiag'){post('diag');return}
- if(a==='clearDiag'){post('clearDiag');toast('诊断日志已清空');return}
+ if(a==='runtimeTab'){runtime.tab=b.dataset.tab;runtime.filter={};runtime.limit=60;draw();return}
+ if(a==='runtimeMore'){runtime.limit+=60;renderRuntime();return}
+ if(a==='exportDiag'){runtimePost(a);return}
+ if(a==='clearDiag'){
+  ask('清理全部运行记录？','<p>同时清理旧版诊断日志。专注记录、设置和当前计时都会保留。此操作无法撤销。</p>','确认清理',()=>runtimePost(a));return
+ }
  if(a==='saveKey'){
   const val=($('apiKeyInput')?.value||'').trim()
   if(!val){toast('请先输入 API Key');return}
@@ -1832,7 +1866,6 @@ function handle(a,b){
   clearIdleReturn();save();paint(true);toast('已标为离开/休息，不计入专注');return
  }
  if(a==='idleIgnore'){clearIdleReturn();paint();return}
- if(a==='dismissArchive'){lastArchivedId='';paint(true);return}
  if(a==='start')begin()
  if(a==='ai'||a==='mute'&&observe)ai()
  if(a==='pause')pause()
@@ -1933,6 +1966,11 @@ document.addEventListener('change',e=>{
 window.chrome.webview.addEventListener('message',e=>{
  const m=e.data
  switch(m.type){
+  case 'focusVisibility':
+   focusVisible=m.visible
+   if(focusVisible)paint(true)
+   else document.querySelectorAll('.fx-stage').forEach(el=>{el.dataset.motion='off';el._progress=null})
+   break
   case 'init':
    presets=m.presets||[]
    keys=m.keys||{}
@@ -1992,13 +2030,8 @@ window.chrome.webview.addEventListener('message',e=>{
    if(!m.ok)toast('开机自启设置失败，请检查系统权限')
    else toast(autoStart?'已开启开机安静驻留托盘':'已关闭开机自启')
    if(page==='settings')draw();break
-  case 'diag':
-   ask('近期脱敏诊断日志',
-    '<p>仅记录引擎、模型、耗时与错误摘要，不包含 API Key、截图或窗口标题。</p>'+
-    '<pre class="diag-pre">'+(m.lines&&m.lines.length?esc(m.lines.join('\n')):'暂无记录。发起模型连接或测试后将在此显示。')+'</pre>'+
-    '<div class="row" style="margin-top:10px">'+button('clearDiag','清空日志','link')+'</div>',
-    '关闭',()=>true)
-   break
+  case 'diag':receiveRuntime(m);break
+  case 'diagNotice':toast(m.message);break
   case 'models':
    models=m.models
    if(!models.includes(data.model)){
@@ -2035,7 +2068,148 @@ window.chrome.webview.addEventListener('message',e=>{
 
 window.check=name=>{
  if(!verify)return 'denied'
+ if(name.startsWith('focus_')){
+  const pick=(key,v)=>document.querySelector(`.fx-choice[data-key="${key}"][data-value="${v}"]`).click()
+  const theme=name.slice(6)
+  if(theme==='before'){
+   observe=false;resetVision();data.island=true
+   const t=Date.now()
+   data.live=startRow('整理访谈记录',25*60000,t-599000,'归纳三条关键发现')
+   advance(live(),t,false)
+   navigate('home')
+  }else if(theme==='after'){
+   advance(live(),live().last+1000,false)
+   paint()
+  }else if(theme==='settings'){
+   handle('setTabFocus')
+  }else if(theme==='paused'){
+   pause(true)
+   const before=stats(live()).spent
+   onTick({idle:0,self:true})
+   if(stats(live()).spent!==before)throw Error('暂停投入变化')
+  }else if(theme==='overtime'){
+   pause()
+   const r=live(),now=Date.now(),shiftMs=16*60000
+   r.start-=shiftMs
+   r.spans=r.spans.map(([a,b,k])=>[a-shiftMs,b-shiftMs,k])
+   r.last=r.spans.at(-1)[1]
+   advance(r,now,false)
+   onTick({idle:0,self:true});paint()
+  }else if(theme==='extended'){
+   handle('extend10')
+  }else if(theme==='free'){
+   data.prefs.focus=focusPrefs({...data.prefs.focus,clock:'down',layers:'dual',bar:'dual',motion:'normal'})
+   data.live=startRow('整理访谈记录',0,Date.now()-70000)
+   advance(live(),live().start+70000,false)
+   resetVision();draw()
+  }else if(theme==='hidden'){
+   handle('setTabFocus')
+   pick('layers','none');pick('motion','off');pick('clock','quiet');pick('bar','plain')
+   navigate('home')
+  }else{
+   const r=live(),before=stats(r).spent
+   handle('setTabFocus')
+   pick('theme',theme)
+   pick('clock',theme==='steps'?'quiet':theme==='boat'?'up':'down')
+   pick('layers',theme==='plain'?'single':'dual')
+   pick('bar',theme==='plain'?'single':'dual')
+   navigate('home')
+   if(live()!==r||r.paused||stats(r).spent!==before)throw Error('切换主题改变了专注记录')
+  }
+ }
+ if(name==='timeline_day'){
+  const m=60000
+  function sample(title,start,end,kind='work'){
+   const a=nowDay+start*m,b=nowDay+end*m
+   const r=startRow(title,0,a)
+   r.spans=[[a,b,kind]];r.end=r.last=b;r.result='已完成'
+   return r
+  }
+  data.rows=[sample('跨日整理',-15,10),sample('阅读方法章节',480,535),sample('安静阅读',535,545,'idle'),
+   sample('休息',545,555,'break'),sample('核对资料',600,600.05),sample('整理图表',600.1,600.2),
+   sample('整理访谈提纲',850,900),sample('复核实验记录',1180,1200)]
+  const r=data.rows.at(-1)
+  r.apps={Word:10*m,Zotero:6*m,'Edge 浏览器':3*m}
+  recordActivity(r,r.start+m,'related','整理实验记录')
+  recordActivity(r,r.start+8*m,'related','核对参考文献')
+  recordActivity(r,r.start+15*m,'unknown','浏览视频')
+  draw()
+ }
+ if(name==='timeline_zoom'){
+  const q=s=>document.querySelector(s),track=q('.tl-track'),rail=q('.tl-rail')
+  const assert=ok=>{if(!ok)throw Error('时间轴交互异常')}
+  const before=q('.focus-total strong').textContent
+  const point=(el,type,x)=>el.dispatchEvent(new PointerEvent('pointer'+type,{bubbles:true,clientX:x,pointerId:1}))
+  const drag=(el,dx)=>{
+   const x=el.getBoundingClientRect().left
+   point(el,'down',x);point(el,'move',x+dx);point(el,'up',x+dx)
+  }
+  const key=(el,k)=>el.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}))
+  drag(q('[data-part=start]'),rail.clientWidth/4)
+  drag(q('[data-part=end]'),-rail.clientWidth/4)
+  drag(q('.tl-window'),rail.clientWidth/12)
+  assert(q('.tl-marks').firstChild.textContent==='08:00')
+  drag(track,track.clientWidth/6)
+  assert(q('.tl-marks').firstChild.textContent==='06:00')
+  q('[data-zoom=all]').click()
+  const x=track.getBoundingClientRect().left+track.clientWidth*600/1440
+  point(track,'down',x);point(track,'up',x)
+  assert(q('.tl-name').textContent==='核对资料')
+  point(track,'down',x);point(track,'up',x)
+  assert(q('.tl-name').textContent==='整理图表')
+  key(track,'ArrowLeft')
+  assert(q('.tl-name').textContent==='核对资料')
+  key(track,'ArrowRight')
+  assert(q('.tl-name').textContent==='整理图表')
+  key(track,'Enter')
+  assert(modal.open&&editing===data.rows[5])
+  modal.close()
+  for(let i=0;i<4;i++)q('[data-zoom=in]').click()
+  key(q('[data-part=end]'),'PageUp')
+  assert(q('.tl-marks').lastChild.textContent==='11:45')
+  q('[data-zoom=out]').click()
+  for(let i=0;i<6;i++)q('[data-zoom=in]').click()
+  assert(before===q('.focus-total strong').textContent)
+ }
+ if(name==='timeline_record'){
+  document.querySelector('[data-zoom=all]').click()
+  document.querySelector('.tl-track').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))
+  document.querySelector('.tl-open').click()
+  $('procToggle').click()
+  $('procDetail').scrollIntoView({block:'nearest'})
+ }
+ if(name==='enlarged')modal.close()
+ if(name==='runtime_idle')handle('runtime')
+ if(name==='runtime_compact'){
+  handle('runtime')
+  if(observe||!live()||live().paused)throw Error('仅计时异常')
+  live().last-=2000
+  const before=stats(live()).spent
+  onTick({idle:0,self:true})
+  if(stats(live()).spent<before+2000||live().paused)throw Error('控制台中断计时')
+  observe=true;resetVision();paint()
+  for(let fixture=1;fixture<=6;fixture++)post('judge',{id:vision.id,...enginePayload(),fixture})
+  runtimePost('diag')
+ }
+ if(name==='runtime_ai'||name==='runtime_status'||name==='runtime_fault'){
+  const tab={runtime_ai:'AI 判断',runtime_status:'系统状态',runtime_fault:'异常诊断'}[name]
+  handle('runtimeTab',{dataset:{tab}})
+  if(name==='runtime_ai'){
+   const select=document.querySelector('[data-runtime=session]')
+   select.value=String(live().start)
+   select.dispatchEvent(new Event('change',{bubbles:true}))
+  }
+ }
+ if(name==='runtime_clear'){handle('clearDiag');handle('ok')}
+ if(name==='empty'){taskList=[];data.rows=[];draw()}
+ if(name==='enlarged')$('task').value='调整窗口后仍保留草稿'
+ if(name==='presets')handle('managePresets')
+ if(name==='preset_live'){
+  modal.querySelector('[data-a="runPreset"]').click()
+  if(modal.open||live()?.task!==data.presets[0].task||observe)throw Error('预设启动失败')
+ }
  if(name==='home'){
+  page='home'
   if(modal.open)modal.close()
   models=['qwen3.5:2b-q4_K_M','qwen9b-vl:latest'];data.model=models[0]
   keys={siliconflow:{hasKey:true,mask:'sk-a••••9f2c'},aliyun:{hasKey:false,mask:''},deepseek:{hasKey:false,mask:''},custom:{hasKey:false,mask:''}}
@@ -2082,6 +2256,13 @@ window.check=name=>{
   recordActivity(live(),t+1200000,'away','浏览无关购物页面')
   live().events.push({at:t+1230000,kind:'alert'})
   paint()
+  const zoom=document.querySelector('[data-zoom=in]')
+  zoom.click();zoom.focus()
+  const marks=document.querySelector('.tl-marks').textContent
+  paint()
+  if(document.activeElement!==zoom||document.querySelector('.tl-marks').textContent!==marks)throw Error('计时刷新重置时间轴')
+  document.querySelector('[data-zoom=all]').click()
+  zoom.blur()
  }
  if(name==='done'){
   data.prefs.quietEnd=false
@@ -2159,4 +2340,83 @@ window.check=name=>{
  $('toast').textContent=''
  return [page,!!live(),data.rows.length,modal.open,document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth]
 }
+
+// 等待 WPF 和侧栏动画稳定后，检查实际布局，不在调整窗口时重绘表单。
+window.checkLayout=name=>{
+ if(!verify)return 'denied'
+ const main=document.querySelector('main'),view=$('view')
+ const rect=s=>document.querySelector(s)?.getBoundingClientRect()
+ const fits=el=>el.scrollWidth<=el.clientWidth+1
+ let ok=fits(main)&&fits(view)&&view.clientWidth>=main.clientWidth*.86
+ if(name.startsWith('focus_')){
+  const stage=view.querySelector('.fx-stage'),f=stage?._progress
+  const meters=stage?.querySelectorAll('.fx-meter')
+  const art=stage?.querySelector('.fx-art')
+  ok&&=!!f&&!!live()&&fits(stage)&&fits(stage.querySelector('.count'))
+  if(art)ok&&=art.getAttribute('preserveAspectRatio')!=='none'
+  if(name==='focus_settings'){
+   const bar=view.querySelector('.fx-bar'),barMeter=bar?.querySelector('.fx-meter')
+   ok&&=view.querySelectorAll('.fx-thumb').length===8&&fits(view.querySelector('.fx-options'))
+   if(barMeter){
+    const br=bar.getBoundingClientRect(),mr=barMeter.getBoundingClientRect()
+    ok&&=mr.height>=5&&mr.top>=br.top-1&&mr.bottom<=br.bottom+1
+   }
+  }
+  if(name==='focus_before')ok&&=f.ahead===.4&&f.ratio<.4&&!notifyText
+  if(name==='focus_after')ok&&=f.ahead===.6&&f.ratio===.4&&!notifyText
+  if(name==='focus_paused')ok&&=live().paused&&f.ratio===.4&&stage.dataset.motion==='off'
+  if(name==='focus_overtime')ok&&=live().over&&f.ratio===1&&$('timer').textContent.startsWith('+01:')&&!!rect('[data-a=extend10]')
+  if(name==='focus_extended')ok&&=!live().over&&f.ratio<1&&live().plan>=36*60000
+  if(name==='focus_free')ok&&=!meters.length&&$('timer').textContent==='01:10'
+  if(name==='focus_hidden')ok&&=!meters.length&&$('timer').textContent==='专注中'
+  if(name==='focus_steps'||name==='focus_ring'){
+   const mr=meters[0]?.getBoundingClientRect(),cr=rect('.ctrl-wrap')
+   ok&&=meters.length===1&&!stage.querySelector('.fx-line')&&!!mr&&!!cr&&mr.bottom<=cr.top+1
+  }
+ }
+ if(name.startsWith('runtime_')){
+  const text=view.innerText
+  ok&&=page==='runtime'&&[...view.querySelectorAll('.rt-entry,.rt-tools,.rt-top,.panel')].every(fits)
+  if(name==='runtime_idle')ok&&=!live()&&text.includes('应用启动')&&text.includes('加载配置')
+  else ok&&=!!live()&&!live().paused
+  if(name==='runtime_compact')ok&&=runtime.rows.some(x=>x.Event==='未启用观察')&&text.includes('主题明显无关')
+  if(name==='runtime_ai'){
+   ok&&=runtime.filter.session===String(live().start)&&['已发出轻提醒','提醒冷却中','首次偏离','后续恢复','窗口刚切换'].every(s=>text.includes(s))
+   ok&&=!JSON.stringify(data).includes('主题明显无关')&&!text.includes('应用启动')
+  }
+  if(name==='runtime_status')ok&&=view.querySelectorAll('.rt-status .panel').length===6
+  if(name==='runtime_fault')ok&&=text.includes('响应超时')&&text.includes('后续恢复')
+  if(name==='runtime_clear')ok&&=!runtime.rows.length&&!modal.open
+ }
+ if(name==='presets')ok&&=modal.open&&fits(modal)
+ if(name==='timeline_record')ok&&=modal.open&&editing===data.rows.at(-1)&&$('procDetail').innerText.includes('浏览视频')&&$('procDetail').innerText.includes('Zotero')
+ if(name==='tasks_wide')ok&&=page==='tasks'&&[...view.querySelectorAll('.task-row')].every(fits)
+ if(['live','live_compact','live_max','preset_live'].includes(name)){
+  ok&&=!!live()&&!modal.open
+  if(name==='live')ok&&=!view.querySelector('.kicker')?.textContent.includes('超出时间')
+ }
+ if(page==='home'&&!modal.open){
+  const hero=rect('.hero'),steps=rect('.first-steps'),total=rect('.focus-total')
+  ok&&=!!total&&!document.querySelector('#daily .log-list, #daily .strip')
+  ok&&=[...view.querySelectorAll('.tl-info,.tl-track,.tl-tools')].every(fits)
+  const ticks=[...view.querySelectorAll('.tl-marks span')]
+  ok&&=ticks.every((t,i)=>!i||t.getBoundingClientRect().left>=ticks[i-1].getBoundingClientRect().right)
+  if(name==='timeline_zoom')ok&&=view.querySelector('.tl-name').textContent==='整理图表'&&ticks[0].textContent==='09:58'&&ticks.at(-1).textContent==='10:03'&&rect('.tl-window').width>=17
+  else ok&&=ticks[0].textContent==='00:00'&&ticks.at(-1).textContent==='24:00'
+  if(name==='timeline_day')ok&&=view.querySelectorAll('.tl-track i').length===8
+  if(name==='empty')ok&&=!rect('.tl-track i')&&view.innerText.includes('今天还没有投入记录')
+  if(live()){
+   ok&&=!steps&&['pause','switch','island','end'].every(a=>rect('[data-a="'+a+'"]')?.bottom<=innerHeight)
+  }else{
+   ok&&=!!steps&&rect('[data-a="start"]').bottom<=innerHeight&&total.top>=steps.bottom&&total.bottom<=innerHeight+1
+   ok&&=view.clientWidth>=1040?steps.left>=hero.right:steps.top>=hero.bottom
+   if(name==='empty')ok&&=!!rect('.fs-empty')&&!!rect('[data-a="newTask"]')
+   else ok&&=!!rect('.fs-item')
+   if(['maximized','restored','zoom150'].includes(name))ok&&=$('task').value==='调整窗口后仍保留草稿'
+  }
+  ok&&=[...view.querySelectorAll('.hero,.control,.fs-item,.focus-total')].every(fits)
+ }
+ return [page,!!live(),data.rows.length,modal.open,innerWidth,innerHeight,view.clientWidth,devicePixelRatio,ok]
+}
+startRuntimeView()
 post('init')

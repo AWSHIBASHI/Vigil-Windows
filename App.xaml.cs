@@ -90,9 +90,7 @@ public partial class App : Application {
             Assert(!VisionEngine.ShouldSendDisableThinking(sf,"Qwen/Qwen3-VL-8B-Instruct"),"Instruct model must not send enable_thinking");
             Assert(VisionEngine.ShouldSendDisableThinking(sf,"Qwen/Qwen3.5-9B"),"Hybrid Qwen3.5 model should send enable_thinking=false");
 
-            var dlog=new DiagLog(tmpDir,persist:true);
-            dlog.Record("cloud:siliconflow","Qwen/Qwen3.5-9B",701,"related");
-            Assert(dlog.Recent(5).Length==1&&dlog.Recent(5)[0].Contains("701ms"),"DiagLog record and read");
+            DiagTests.Run(tmpDir,Assert);
 
             // v0.4 TaskStore & DecomposeTasks 自检
             var taskDir=Path.Combine(tmpDir,"Tasks");
@@ -225,13 +223,28 @@ partial class Shell:Window {
         var root=verify?Path.GetFullPath("artifacts"):Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VigilCompanionDev");
         folder=verify?root:CloudProfiles.Resolve(root);
         Directory.CreateDirectory(folder);db=Path.Combine(folder,"sessions.json");
-        secrets=new SecretStore(folder,persist:!verify);
         diag=new DiagLog(folder,persist:!verify);
+        diag.Event(Area.系统,Topic.应用启动);
+        try{
+            secrets=new SecretStore(folder,persist:!verify);
+            if(!verify)cloud=new CloudWorkspace(root,folder,secrets,CloudApi.ResolveServer(root,AppContext.BaseDirectory));
+            diag.Event(Area.配置,Topic.加载配置);
+        }catch(Exception ex){
+            diag.Event(Area.配置,Topic.加载配置,ex);
+            diag.Pending.Wait(250);
+            throw;
+        }
         tasks=new TaskStore(Path.Combine(folder,"Tasks"));
-        if(!verify)cloud=new CloudWorkspace(root,folder,secrets,CloudApi.ResolveServer(root,AppContext.BaseDirectory));
         if(verify)tasks.SeedVerifySamples();
-        Title="Vigil Dev  ·  开发版";Width=Math.Min(1140,SystemParameters.WorkArea.Width);Height=Math.Min(790,SystemParameters.WorkArea.Height);
-        MinWidth=880;MinHeight=612;WindowStartupLocation=WindowStartupLocation.CenterScreen;
+        var area=SystemParameters.WorkArea;
+        Title="Vigil Dev  ·  开发版";Width=Math.Min(1140,area.Width);Height=Math.Min(790,area.Height);
+        MinWidth=Math.Min(880,area.Width);MinHeight=Math.Min(612,area.Height);
+        WindowStartupLocation=WindowStartupLocation.CenterScreen;
+        ResizeMode=ResizeMode.CanResize;
+        UseLayoutRounding=true;
+        HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        VerticalContentAlignment=VerticalAlignment.Stretch;
+        if(verify)ShowActivated=false;
         Background=new SolidColorBrush(Color.FromRgb(247,249,246));Content=web;
         using var ico=new System.Drawing.Icon(Resource("vigil.ico"));
         Icon=Imaging.CreateBitmapSourceFromHIcon(ico.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
@@ -248,6 +261,8 @@ partial class Shell:Window {
         Closing+=(_,e)=>{
             if(active&&!quitting&&!verify){e.Cancel=true;Hide();tray.ShowBalloonTip(2200,"Vigil Dev 正在计时","双击托盘图标返回，右键可结束或退出。",Forms.ToolTipIcon.Info);return;}
             ready=false;StopVision();reflection?.Cancel();testing?.Cancel();decomposing?.Cancel();summarizing?.Cancel();partnerTesting?.Cancel();partnerSyncing?.Cancel();pulse.Stop();SystemEvents.SessionSwitch-=Session;
+            diag.Event(Area.系统,Topic.应用退出);
+            diag.Pending.Wait(250);
             tray.Dispose();island.Close();web.Dispose();reveal?.Dispose();
         };
         SystemEvents.SessionSwitch+=Session;
@@ -269,6 +284,7 @@ partial class Shell:Window {
         }catch{return false;}
     }
     void Fail(Exception ex){
+        diag.Event(Area.系统,Topic.应用退出,ex);
         if(verify) File.WriteAllText(Path.Combine(folder,"error.txt"),ex.ToString());
         else MessageBox.Show("无法启动。请检查 WebView2 和数据文件。\n"+ex.Message,"Vigil");
         quitting=true;Close();
@@ -329,9 +345,12 @@ partial class Shell:Window {
             }
             Send(new{type="tick",idle=LocalVision.Idle(),self=isSelf,locked,app=appName});
         };
-        var html=Asset("index.html").Replace("/*STYLE*/",Asset("style.css")+"\n"+Asset("cloud.css"))
+        void FocusVisibility()=>Send(new{type="focusVisibility",visible=IsVisible&&WindowState!=WindowState.Minimized});
+        IsVisibleChanged+=(_,_)=>FocusVisibility();
+        StateChanged+=(_,_)=>FocusVisibility();
+        var html=Asset("index.html").Replace("/*STYLE*/",Asset("style.css")+"\n"+Asset("cloud.css")+"\n"+Asset("runtime.css")+"\n"+Asset("focus.css"))
             .Replace("/*CORE*/",Asset("core.js")).Replace("/*CLOUD*/",Asset("cloud.js"))
-            .Replace("/*PARTNER*/",Asset("partner-v2.js")).Replace("/*APP*/",Asset("app.js"));
+            .Replace("/*PARTNER*/",Asset("partner-v2.js")).Replace("/*APP*/",Asset("runtime.js")+"\n"+Asset("timeline.js")+"\n"+Asset("focus.js")+"\n"+Asset("app.js"));
         c.NavigateToString(html);
     }
     async Task Handle(string json){
@@ -352,6 +371,7 @@ partial class Shell:Window {
             return fb;
         }
         void SendTasks(string? savedId=null,int? batchCount=null){
+            diag.Event(Area.存储,Topic.处理任务文件);
             Send(new{type="tasks",dir=tasks.DirectoryPath,isDefault=tasks.IsDefaultDirectory,tasks=tasks.LoadAll(),savedId,batchCount});
         }
         // Old v1 invites could contain AI credentials. Only v2 goes on the wire.
@@ -361,6 +381,7 @@ partial class Shell:Window {
                 await HandleCloud(d);break;
             case "init":
                 ready=true;
+                try {
                 var state=File.Exists(db)&&!verify?File.ReadAllText(db):"";
                 if(state!=""){
                     using var chk=JsonDocument.Parse(state);
@@ -374,9 +395,11 @@ partial class Shell:Window {
                 }
                 Send(new{type="cloudState",state=cloud?.State});
                 Send(new{type="init",state,verify,presets=PresetsPayload(),keys=secrets.Summaries(VisionEngine.ProviderIds),autoStart=verify?false:GetAutoStart(),tasks=tasks.LoadAll(),taskDir=tasks.DirectoryPath,taskDirDefault=tasks.IsDefaultDirectory});
-                pulse.Start();
+                diag.Event(Area.存储,Topic.读取本机资料);
+                }catch(Exception ex){diag.Event(Area.存储,Topic.读取本机资料,ex);throw;}
+                // 验收使用合成时段，不轮询桌面活动或模型服务。
                 if(verify)_=Verify();
-                else await LoadModels();
+                else {pulse.Start();diag.Event(Area.系统,Topic.后台服务就绪);await LoadModels();}
                 break;
             case "loadTasks":
                 SendTasks();
@@ -394,7 +417,8 @@ partial class Shell:Window {
                             var loaded=tasks.LoadAll();
                             Send(new{type="taskDirPicked",dir=tasks.DirectoryPath,isDefault=tasks.IsDefaultDirectory,tasks=loaded,legacyCount=loaded.Count(x=>x.IsLegacy)});
                         }catch(Exception ex){
-                            Send(new{type="taskError",message="无法切换到所选目录："+ex.Message});
+                            diag.Event(Area.存储,Topic.处理任务文件,ex);
+                    Send(new{type="taskError",message="无法切换到所选目录："+ex.Message});
                         }
                     }
                 }
@@ -435,6 +459,7 @@ partial class Shell:Window {
                     var saved=tasks.SaveTask(node,updateNotes);
                     SendTasks(savedId:saved.Id);
                 }catch(Exception ex){
+                    diag.Event(Area.存储,Topic.处理任务文件,ex);
                     Send(new{type="taskError",message="保存任务 Markdown 失败："+ex.Message});
                 }
                 break;
@@ -443,6 +468,7 @@ partial class Shell:Window {
                     tasks.SetStatus(S("id"),S("status"));
                     SendTasks();
                 }catch(Exception ex){
+                    diag.Event(Area.存储,Topic.处理任务文件,ex);
                     Send(new{type="taskError",message="更新任务状态失败："+ex.Message});
                 }
                 break;
@@ -451,6 +477,7 @@ partial class Shell:Window {
                     tasks.DeleteTask(S("id"));
                     SendTasks();
                 }catch(Exception ex){
+                    diag.Event(Area.存储,Topic.处理任务文件,ex);
                     Send(new{type="taskError",message="删除任务失败："+ex.Message});
                 }
                 break;
@@ -467,6 +494,7 @@ partial class Shell:Window {
                     var created=tasks.SaveBatch(list);
                     SendTasks(batchCount:created.Count);
                 }catch(Exception ex){
+                    diag.Event(Area.存储,Topic.处理任务文件,ex);
                     Send(new{type="taskError",message="批量写入 Markdown 失败："+ex.Message});
                 }
                 break;
@@ -477,8 +505,10 @@ partial class Shell:Window {
                     int mins=OptI(d,"minutes");
                     var req=new TaskLogRequest(S("taskId"),OptS(d,"sessionId"),startMs,endMs,mins,OptS(d,"appsSummary"),OptS(d,"activitySummary"));
                     var (updated,_)=tasks.LogSession(req);
+                    diag.Event(Area.存储,Topic.处理任务文件);
                     Send(new{type="taskLogged",updated,taskId=req.TaskId,minutes=mins,tasks=tasks.LoadAll()});
                 }catch(Exception ex){
+                    diag.Event(Area.存储,Topic.处理任务文件,ex);
                     Send(new{type="taskError",message="专注时长回写 Markdown 失败："+ex.Message});
                 }
                 break;
@@ -532,13 +562,8 @@ partial class Shell:Window {
                 bool okAuto=verify?true:SetAutoStart(want);
                 Send(new{type="autoStart",enable=verify?want:GetAutoStart(),ok=okAuto});
                 break;
-            case "diag":
-                Send(new{type="diag",lines=diag.Recent(80)});
-                break;
-            case "clearDiag":
-                diag.Clear();
-                Send(new{type="diag",lines=Array.Empty<string>()});
-                break;
+            case "diag":case "diagRule":case "diagState":case "clearDiag":case "exportDiag":
+                await Diagnostics(S("type"),d);break;
             case "escalate":
                 if(!verify){
                     bool card=d.TryGetProperty("card",out var c1)&&c1.GetBoolean();
@@ -551,8 +576,10 @@ partial class Shell:Window {
             case "saveKey":
                 try {
                     secrets.Set(S("provider"),S("apiKey"));
+                    diag.Event(Area.配置,Topic.更新凭证);
                     Send(new{type="keys",keys=secrets.Summaries(VisionEngine.ProviderIds),ok=true});
                 } catch(Exception ex){
+                    diag.Event(Area.配置,Topic.更新凭证,ex);
                     Send(new{type="keys",keys=secrets.Summaries(VisionEngine.ProviderIds),ok=false,error=ex.Message});
                 }
                 break;
@@ -569,8 +596,10 @@ partial class Shell:Window {
                 }
                 break;
             case "save":
-                try {if(!verify){File.WriteAllText(db+".tmp",d.GetProperty("data").GetRawText()); File.Move(db+".tmp",db,true);}}
-                catch(IOException){Send(new{type="disk"});}
+                try {if(!verify){File.WriteAllText(db+".tmp",d.GetProperty("data").GetRawText()); File.Move(db+".tmp",db,true);diag.Event(Area.存储,Topic.保存账本,session:diagSession);}}
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+                    diag.Event(Area.存储,Topic.保存账本,ex,diagSession);Send(new{type="disk"});
+                }
                 break;
             case "island":
                 active=d.GetProperty("active").GetBoolean();
@@ -600,37 +629,7 @@ partial class Shell:Window {
                     }
                 }
                 break;
-            case "judge":
-                string id=S("id");
-                var jcfg=ParseEngine(d);
-                bool readyEngine=jcfg.Engine=="cloud"
-                    ?(secrets.Has(jcfg.Provider)&&!string.IsNullOrWhiteSpace(jcfg.CloudModel))
-                    :models.Contains(jcfg.LocalModel);
-                if(verify||id!=permit||request!=null||!active||locked||IsActive||LocalVision.Self()||LocalVision.Idle()>=90||!readyEngine){
-                    Send(new{type="vision",id,level="skip",detail="",activity=""});return;
-                }
-                using(var run=new CancellationTokenSource()){
-                    request=run;
-                    var startedAt=DateTime.UtcNow;
-                    JudgeOutcome outcome;
-                    try {outcome=await guard.Evaluate(jcfg,secrets,S("task"),run.Token,diag);}
-                    catch(Exception ex){
-                        var errText=VisionEngine.FriendlyException(ex,jcfg.Engine=="cloud",jcfg.DirectDomestic);
-                        diag.Record(jcfg.Engine=="cloud"?"cloud:"+jcfg.Provider:"local",
-                            jcfg.Engine=="cloud"?jcfg.CloudModel:jcfg.LocalModel,
-                            (long)(DateTime.UtcNow-startedAt).TotalMilliseconds,"err",errText);
-                        // 前台灵动岛报错克制化：不暴露长段技术英文，详细错误留在诊断日志
-                        var quietMsg=jcfg.Engine=="cloud"?"云端暂不可用 · 继续计时":"本机分析中断 · 继续计时";
-                        outcome=new JudgeOutcome("error",quietMsg);
-                    }
-                    if(request==run){
-                        request=null;
-                        if(permit==id&&(DateTime.UtcNow-startedAt).TotalSeconds<=25){
-                            Send(new{type="vision",id,level=outcome.Level,detail=outcome.Detail,activity=outcome.Activity,cached=outcome.Cached,fromRule=outcome.FromRule});
-                        }
-                    }
-                }
-                break;
+            case "judge":await Judge(d);break;
             case "partnerCreateInvite":
                 try{
                     var relayUrl=OptS(d,"relayUrl");
@@ -739,7 +738,6 @@ partial class Shell:Window {
                 using(var run=new CancellationTokenSource()){
                     partnerTesting=run;
                     var (ok,ms,message)=await PartnerSync.TestRelayAsync(OptS(d,"relayUrl"),OptB(d,"useSystemProxy",true),run.Token);
-                    diag.Record("partner","relay-health",ms,ok?"ok":"err",ok?"":message);
                     if(partnerTesting==run){
                         partnerTesting=null;
                         if(!run.IsCancellationRequested)Send(new{type="partnerRelayTest",ok,ms,message});
@@ -886,7 +884,14 @@ partial class Shell:Window {
         }
     }
     async Task LoadModels(){
-        try{models=await LocalVision.Models();}catch{models=Array.Empty<string>();}
+        if(verify)return;
+        try{
+            models=await LocalVision.Models();
+            diag.Add(models.Length>0?new(Area.模型,Topic.本机模型列表):new(Area.模型,Topic.未发现视觉模型,Severity.注意));
+        }catch(Exception ex){
+            models=Array.Empty<string>();
+            diag.Event(Area.模型,Topic.本机模型列表,ex);
+        }
         Send(new{type="models",models});
     }
     async Task Verify(){
@@ -894,12 +899,42 @@ partial class Shell:Window {
             File.WriteAllText(Path.Combine(folder,"checks.txt"),"");
             if(File.Exists(Path.Combine(folder,"error.txt")))File.Delete(Path.Combine(folder,"error.txt"));
             await Task.Delay(950);
-            foreach(var name in new[]{"home","tasks","tasks_decompose","live","done","log","review","settings","settings_cloud","onboarding","manual","partner","compact"}){
-                if(name=="compact"){Width=890;Height=620;}
-                var result=await web.ExecuteScriptAsync($"window.check('{name}')");
+            var scenarios=new[]{
+                "runtime_idle","home","tasks","tasks_wide","tasks_decompose","live","live_compact","live_max","done",
+                "log","review","settings","settings_cloud","onboarding","manual","partner","compact",
+                "timeline_day","timeline_zoom","timeline_record","enlarged","maximized","restored","zoom150","empty","presets","preset_live",
+                "runtime_compact","runtime_ai","runtime_status","runtime_fault","runtime_clear",
+                "focus_before","focus_after","focus_settings","focus_sun","focus_boat","focus_hike","focus_sky",
+                "focus_ring","focus_steps","focus_plain","focus_plant","focus_paused","focus_overtime","focus_extended","focus_hidden","focus_free"
+            };
+            foreach(var name in scenarios){
+                switch(name){
+                    case "focus_sun": Width=1330;Height=840;break;
+                    case "focus_hike": WindowState=WindowState.Maximized;break;
+                    case "focus_sky": WindowState=WindowState.Normal;break;
+                    case "live_compact": case "compact": Width=890;Height=620;break;
+                    case "runtime_ai": case "tasks_wide": case "live_max": case "maximized": WindowState=WindowState.Maximized;break;
+                    case "runtime_fault": case "tasks_decompose": WindowState=WindowState.Normal;break;
+                    case "done": WindowState=WindowState.Normal;Width=1140;Height=790;break;
+                    case "enlarged": Width=1480;Height=900;break;
+                    case "restored": WindowState=WindowState.Normal;break;
+                    case "zoom150": web.ZoomFactor=1.5;break;
+                    case "empty": web.ZoomFactor=1;Width=890;Height=620;break;
+                }
+                var setup=await web.ExecuteScriptAsync($"window.check('{name}')");
+                if(!setup.StartsWith("["))throw new InvalidOperationException($"场景执行失败 {name}");
+                await Task.Delay(name=="focus_after"?780:520);
+                if((name is "runtime_ai" or "tasks_wide" or "live_max" or "maximized") && WindowState!=WindowState.Maximized)
+                    throw new InvalidOperationException("未最大化");
+                if(name=="restored" && (WindowState!=WindowState.Normal || Math.Abs(ActualWidth-1480)>2 || Math.Abs(ActualHeight-900)>2))
+                    throw new InvalidOperationException("窗口未还原");
+                var result=await web.ExecuteScriptAsync($"window.checkLayout('{name}')");
                 File.AppendAllText(Path.Combine(folder,"checks.txt"),name+" "+result+"\n");
-                await Task.Delay(520);
                 if(name=="live")island.Preview(Path.Combine(folder,"island.png"));
+                if(name is "focus_before" or "focus_after" or "focus_paused" or "focus_overtime" or "focus_plain" or "focus_hidden" or "focus_free"){
+                    island.Preview(Path.Combine(folder,name+"_collapsed.png"),false);
+                    island.Preview(Path.Combine(folder,name+"_expanded.png"));
+                }
                 using var f=File.Create(Path.Combine(folder,name+".png"));
                 await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,f);
             }

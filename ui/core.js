@@ -59,6 +59,38 @@ function stats(r,from=-Infinity,to=Infinity){
  }
  return {total,idle,spent:total-(r.includeIdle?0:idle)}
 }
+const focusChoices={
+ theme:{sun:'日行轨迹',boat:'小船过湖',plant:'植物开花',hike:'登山旅程',sky:'昼夜变化',ring:'环形进度',steps:'分段进度',plain:'极简'},
+ clock:{down:'倒计时',up:'正计时',quiet:'沉浸'},
+ layers:{dual:'双层',single:'单层',none:'隐藏'},
+ bar:{dual:'双色',single:'单色',plain:'极简'},
+ motion:{normal:'标准',subtle:'轻微',off:'关闭'}
+}
+function focusPrefs(raw){
+ return Object.fromEntries(Object.entries(focusChoices).map(([key,choices])=>{
+  const options=Object.keys(choices)
+  return [key,options.includes(raw?.[key])?raw[key]:options[0]]
+ }))
+}
+
+// 与账本共用投入时间，观察事件、墙钟与渲染帧都不参与计算。
+function focusProgress(spent,plan){
+ spent=Number.isFinite(spent)?Math.max(0,spent):0
+ if(!Number.isFinite(plan)||plan<=0)return {spent,plan:0,done:false,ratio:null,ahead:null,next:null,count:0}
+ const minutes=plan/60000
+ const step=minutes<=5?1:minutes<=10?2:minutes<=15?3:minutes<=45?5:minutes<=120?10:Math.ceil(minutes/120)*10
+ // 自定义时长均分成最接近建议步长的段数，避免末尾单独留下几秒。
+ const count=Math.max(1,Math.round(minutes/step))
+ const index=Math.min(count,Math.floor(spent*count/plan)+1)
+ return {spent,plan,done:spent>=plan,ratio:Math.min(1,spent/plan),ahead:index/count,next:Math.ceil(plan*index/count),count}
+}
+function focusClock(f,mode){
+ if(mode==='quiet')return ''
+ const down=mode==='down'&&f.plan>0
+ const ms=down?(f.done?f.spent-f.plan:Math.ceil((f.plan-f.spent)/1000)*1000):f.spent
+ const display=fmt(ms,true)
+ return (down&&f.done&&ms>=1000?'+':'')+(ms<3600000?display.slice(3):display)
+}
 function breakTime(r,from=-Infinity,to=Infinity){
  let out=0
  for(const [a,b,k] of (r.spans||[])){
@@ -100,6 +132,14 @@ function shouldEscalate(v,level,t,delayMs=300000){
  if(t-v.level1At<delayMs)return false
  v.escalated=true
  return true
+}
+// The reminder and its diagnostic label use the same rule evaluation.
+function reminderRule(v,m,t,card){
+ if(m.cached)return '沿用缓存'
+ if(decision(v,m.level,t))return '已发出轻提醒'
+ if(shouldEscalate(v,m.level,t,300000))return card?'持续偏离已提醒并请求角落卡片':'持续偏离已发出升级提醒'
+ if(m.level==='away')return v.dismissed?'已由用户纠正':t<v.cool?'提醒冷却中':'首次偏离'
+ return m.level==='related'?'与任务相关':'信息不足'
 }
 function recordActivity(r,t,level,activity){
  const text=String(activity||'').trim()
@@ -399,6 +439,7 @@ function normalizeData(raw){
   },
   presets,
   prefs:{
+   focus:focusPrefs(p.focus),
    quietEnd:p.quietEnd!==false,
    level2Card:p.level2Card!==false,
    level2Sound:Boolean(p.level2Sound),
@@ -898,7 +939,8 @@ function createOfflineRow(opts={}){
  }
 }
 if(typeof module!=='undefined')module.exports={
- startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,recordActivity,appBreakdown,
+ focusPrefs,focusChoices,focusProgress,focusClock,
+ startRow,advance,stats,breakTime,period,shift,day,decision,shouldEscalate,reminderRule,recordActivity,appBreakdown,
  splitDiversion,applyIdleAttribution,insight,diagnoseDay,fmt,normalizeData,isEngineReady,engineBadge,shortModelName,
  normalizeTaskStatus,normalizeTaskLevel,normalizeTask,formatMinutes,buildTaskTree,todayIsoString,pickTodayFirstSteps,normalizeDecomposeDraft,
  mergeSemanticSegments,activeTimeWindow,extendSessionPlan,formatDurationHuman,formatRelativeDate,formatDueTag,formatOvertimeLabel,

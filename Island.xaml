@@ -99,9 +99,16 @@
     <TextBlock Grid.Column="1" x:Name="State" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="#DCECE6" Margin="0,0,10,0"/>
     <TextBlock Grid.Column="2" x:Name="Clock" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" FontWeight="SemiBold" Foreground="#D9F6E8" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
    </Grid>
-   <StackPanel x:Name="Details" Visibility="Collapsed">
     <TextBlock x:Name="Goal" FontSize="15" FontWeight="Medium" Margin="0,10,0,0" TextTrimming="CharacterEllipsis" Foreground="#F6FBF8"/>
-    <ProgressBar x:Name="Progress" Height="3" Margin="0,10,0,10" Background="#324E4A" Foreground="#8CE5B0" BorderThickness="0"/>
+    <Grid x:Name="Track" Background="#D1E0D9" Height="9" Cursor="Hand">
+     <Border x:Name="Ahead" Background="#84C6AA">
+      <Border.RenderTransform><ScaleTransform x:Name="NextScale"/></Border.RenderTransform>
+     </Border>
+     <Border x:Name="Spent" Background="#14634F">
+      <Border.RenderTransform><ScaleTransform x:Name="SpentScale"/></Border.RenderTransform>
+     </Border>
+    </Grid>
+   <StackPanel x:Name="Details" Visibility="Collapsed">
     <TextBlock x:Name="Message" Margin="0,0,0,10" TextWrapping="Wrap" Foreground="#DFE9E5" FontSize="12" Visibility="Collapsed"/>
     <Grid x:Name="Footer">
      <Grid.ColumnDefinitions>

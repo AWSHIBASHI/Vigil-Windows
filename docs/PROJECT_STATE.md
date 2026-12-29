@@ -1,0 +1,54 @@
+# Vigil 开发交接
+
+**2026-12-29 · Windows 开发版**　核对基线为 `feat/v0.5-companion-onboarding` 分支的 `9109140`，项目版本为 `0.5.0-preview.2`。这是本次整理之前的代码基线，不能据此判断本机可执行文件或线上版本。日常版独立保留。
+
+## 继续上次工作
+
+在客户端仓库运行 `git status -sb` 和 `git log -3 --oneline`，对照 [Vigil.csproj](../Vigil.csproj) 和这份记录。若基线已过期，先看后续提交、未提交改动和本次需求。其他目录的变化不会出现在这里的 Git 历史中。
+
+**开发基线**　统一开发入口和日常检查，区分验收与出包。原有 8 项文档和脚本调整仍在工作树中。
+
+**2026-12-29 新需求**　Windows 窗口放大、最大化及还原时按可用空间布局。今日专注以「开始今天这一段」和「今天第一步」为主，宽屏并排，小窗顺排。明细列表移至「时间记录」，预设从「常用预设」进入。尚未合并或出包。其他备选工作见[路线图](ROADMAP.md)。
+
+**2026-12-29 首页时间轴**　按后续需求，今日累计投入下方增加[紧凑时间轴](../ui/timeline.js)，按本地自然日从 00:00 到 24:00 展示。拖两端调整范围，拖中间平移，点彩条或用方向键选段，回车打开已归档记录。视窗只保留在内存中，缩放不影响统计。「时间记录」保留原有活跃时段和全天切换。应用构成和 AI 活动抽样沿用原有记录详情，未增加采集或存储。
+
+**2026-12-29 运行控制台**　保留上轮窗口和首页改动，工作树新增侧栏独立页面，也可从「陪伴设置 → 数据与诊断」进入。按会话开始时间查各轮观察和提醒，使用方法见 [README](../README.md#运行控制台)。本地上限 600 条，旧版日志不导入，清理时一并删除。模型仅返回活动类别和依据类别用于诊断，未提供时不推测，非白名单模型名称隐藏。诊断从未写入专注账本，不参与同步或分享。尚未提交、合并或出包。
+
+**2026-12-29 单次专注视觉反馈**　保留上轮全部未提交改动，新增 8 种单次专注主题（[ui/focus.js](../ui/focus.js)、[ui/focus.css](../ui/focus.css)）与统一双层进度计算（[ui/core.js](../ui/core.js) `focusProgress` / `focusClock` / `focusPrefs`），默认自然山水风格日行轨迹。陪伴设置新增「专注外观」页（含缩略图、即时预览、时间显示、主窗进度、顶部浮条与过渡动画偏好），偏好持久化于 `prefs.focus`，计时中轻量切换不重置。顶部原生浮条（[Island.xaml](../Island.xaml)、[Island.xaml.cs](../Island.xaml.cs)）收起态即细双色进度条、不增加高度，悬停/点击展开显示时间、任务与操作；阶段变化仅视觉呈现、无声无弹窗不抢焦点；达标保持满格并支持超时继续，无时长目标正计时且不虚构百分比；偏离提醒与既有提醒偏好独立保留且不影响投入进度。跨次长期养成与更远期的 AI Agent 自创主题仅标明于 [路线图](ROADMAP.md)，本轮未开发。尚未提交、合并或出包。
+
+## 去哪里改
+
+| 任务 | 代码入口 | 注意事项 |
+| --- | --- | --- |
+| 窗口、消息、托盘、顶部浮条 | [App.xaml.cs](../App.xaml.cs)、[Island.xaml.cs](../Island.xaml.cs) | WPF 宿主将 `ui/` 作为资源嵌入 WebView2，改 JS/CSS 后也要重新构建。 |
+| 计时、复盘、任务 | [ui/core.js](../ui/core.js)、[ui/app.js](../ui/app.js)、[TaskStore.cs](../TaskStore.cs) | 区分业务计算、页面交互和 Markdown 落盘。 |
+| 单次专注视觉反馈 | [ui/core.js](../ui/core.js)、[ui/focus.js](../ui/focus.js)、[ui/focus.css](../ui/focus.css)、[Island.xaml](../Island.xaml)、[Island.xaml.cs](../Island.xaml.cs) | 主窗与浮条共用 `focusProgress`；插画使用等比裁剪避免变形，隐藏窗口与减少动态效果停止过渡。 |
+| 运行控制台 | [DiagLog.cs](../DiagLog.cs)、[Shell.Diagnostics.cs](../Shell.Diagnostics.cs)、[ui/runtime.js](../ui/runtime.js)、[ui/runtime.css](../ui/runtime.css) | 原生端保存受限字段，前端按实际提醒规则回传结果。实际同步结果在 [Shell.Cloud.cs](../Shell.Cloud.cs) 记录。 |
+| 视觉模型 | [LocalVision.cs](../LocalVision.cs)、[VisionEngine.cs](../VisionEngine.cs)、[SecretStore.cs](../SecretStore.cs) | 区分模型服务、桌面采集和凭证管理。 |
+| 个人云、恢复、离线包 | [ui/cloud.js](../ui/cloud.js)、[Shell.Cloud.cs](../Shell.Cloud.cs)、[CloudWorkspace.cs](../CloudWorkspace.cs)、[CloudProfiles.cs](../CloudProfiles.cs)、[Vault.cs](../Vault.cs)、[VaultData.cs](../VaultData.cs) | 恢复会涉及资料目录切换。请用临时数据验证。 |
+| 伙伴共学 v2 | [ui/partner-v2.js](../ui/partner-v2.js)、[CloudApi.cs](../CloudApi.cs)、同级 `Vigil-Sync/Partner.cs` | `/v2/` 与 [PartnerSync.cs](../PartnerSync.cs)、`relay/` 的 `/v1/room/` 路径分开核对。 |
+
+## 验证记录
+
+2026-12-29 单次专注视觉反馈在开发版原目录通过 `scripts\check.cmd`（退出码 0，隔离输出至 `bin\daily`，未发布或替换运行中的 `VigilDev.exe`）：前端单测 58/58（含 `tests/focus.test.cjs` 6 项边界测试）、桌面自检 PASS 53/53、WebView2 端到端 48 个场景全部 `true`、`git diff --check` 通过。结果与截图见 `bin\daily\artifacts\checks.txt` 及同目录 `focus_*.png`（含 8 种主题主窗、设置页、跨阶段前后、暂停/超时/延长/沉浸/不限时及对应收起展开顶部浮条 PNG）。测试使用隔离资料、合成计时与模拟操作，未验证真实系统减少动态效果切换、真实跨显示器 DPI 切换、长时间挂机内存/帧率或真实触屏交互。
+
+2026-12-29 首页时间轴在开发版原目录通过 `scripts\check.cmd`，退出码 0，前端 52/52、桌面 53/53、WebView2 32 个场景。见 `bin\daily\artifacts\checks.txt` 及同目录 `timeline_day.png`、`timeline_zoom.png`、`timeline_record.png`。使用合成记录与模拟指针、键盘事件，未验证真实触屏、跨屏 DPI 或真实历史数据。
+
+2026-12-29 控制台验收在开发版原目录完成，`scripts\check.cmd` 和 `scripts\check.cmd -Workspace` 退出码均为 0。最终工作区检查前端 48/48、桌面 53/53、WebView2 29 个场景、同步服务 8/8、保险库通过、联调 29 条 PASS。使用本机 NuGet 缓存并关闭本轮在线审计，下述既有依赖告警仍须单独处理。
+
+`bin\daily\artifacts\checks.txt` 与同目录的 `runtime_idle.png`、`runtime_compact.png`、`runtime_ai.png`、`runtime_status.png`、`runtime_fault.png`、`runtime_clear.png` 覆盖未专注、小窗、最大化、故障恢复及计时中清理。测试使用合成判断、内存 HTTP 替身、临时资料和回环服务，未连真实模型或远端，未验证系统通知实际送达、真实导出对话框、跨屏 DPI 或长期运行。
+
+2026-12-29 复查发现同步项目使用的 `Microsoft.Data.Sqlite 8.0.10` 经 `SQLitePCLRaw.bundle_e_sqlite3 2.1.6` 引入下述告警依赖。原版本复跑仍报 NU1903。界面验收在 `bin\daily\artifacts\` 查看本轮 checks.txt 和 PNG，包括 compact、enlarged、maximized、restored、zoom150。页面缩放不能覆盖跨显示器的系统 DPI 切换。
+
+以下为 2026-12-28 历史记录，在 Windows x64、.NET SDK 10.0.400、Node 24.16.0 上运行 [README 中的检查](../README.md#构建与验证)。
+
+- `.\scripts\check.cmd -Workspace` 通过。前端 46/46、桌面自检 39/39、UI 13 个场景、同步服务 8/8、保险库测试及集成程序 29 条 PASS。UI 结果在 `bin\daily\artifacts\checks.txt`。
+- `node relay/test.mjs` 通过 8/8。单文件打包流程在单独的源码副本通过，未替换工作区根程序。
+- **待处理**　同步服务还原依赖时报 NU1903，间接依赖 `SQLitePCLRaw.lib.e_sqlite3 2.1.6` 涉及[高严重性公告 GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q)。当前未升级，测试通过不代表该警告已解决。
+- 这些结果不覆盖真实模型调用、生产环境部署、真实双机使用或长时间运行。
+
+## 文档时效
+
+[PRD](PRD-v1-living.md) 记录产品方向，[设计规范](DESIGN.md) 沿用视觉规则。[v0.5 方案](v0.5-companion-onboarding-spec.md) 中的中继设计和 [伙伴评审稿](partner-sync-review/00-需求目录.md) 记录不同阶段的方案。开发时按当前调用路径和测试确认已实现部分。`CHANGELOG.md` 截至 v0.4.1，不能代替预览版状态。
+
+交接时替换本页过期内容，写明日期、基线、已完成工作、未完成事项及可复现的检查结果。对后续设计有持续影响的取舍另见[决策记录](DECISIONS.md)。

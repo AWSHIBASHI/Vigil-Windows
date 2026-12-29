@@ -17,8 +17,9 @@ partial class Shell {
         var dir=tasks.DirectoryPath;
         bool standard=tasks.IsDefaultDirectory;
         try{
-            await Task.Run(()=>cloud.Run("auto",new(),dir,standard));
-        }catch(Exception){ /* CloudWorkspace retains a safe, user-visible error and pending changes. */ }
+            var result=await Task.Run(()=>cloud.Run("auto",new(),dir,standard));
+            if(result.GetType().GetProperty("head")!=null)diag.Event(Area.同步,Topic.自动同步);
+        }catch(Exception ex){diag.Event(Area.同步,Topic.自动同步,ex);}
         finally{
             nextSync=DateTime.UtcNow.AddSeconds(45);
             checkingCloud=false;
@@ -27,9 +28,18 @@ partial class Shell {
     }
     async Task HandleCloud(JsonElement message){
         string id=message.GetProperty("id").GetString()!;
+        string op=message.GetProperty("op").GetString()!;
+        void Report(Exception? error=null){
+            Topic? topic=op switch {
+                "sync"=>Topic.手动同步,"enable"=>Topic.启用同步,"pause"=>Topic.暂停同步,
+                "partner"=>Topic.伙伴请求,"health"=>Topic.同步服务检测,
+                "export" or "import" or "restore" or "preview" or "inspectPackage"=>Topic.资料迁移,
+                "state" or "list" or "generate" or "inspect"=>null,_=>Topic.账号操作
+            };
+            if(topic.HasValue)diag.Event(op=="partner"?Area.伙伴:Area.同步,topic.Value,error);
+        }
         try{
             if(cloud==null||locked)throw new CloudFault(403,"当前不可访问个人资料。");
-            string op=message.GetProperty("op").GetString()!;
             var args=JsonNode.Parse(message.GetProperty("args").GetRawText())!.AsObject();
             if(op=="closeAfterRestore"&&cloud.Switching){quitting=true;Close();return;}
             if(active && op is "restore" or "import" or "preview" or "inspectPackage" or "export")
@@ -50,8 +60,10 @@ partial class Shell {
             var dir=tasks.DirectoryPath;
             bool standard=tasks.IsDefaultDirectory;
             var result=await Task.Run(()=>cloud.Run(op,args,dir,standard,file));
+            Report();
             Send(new{type="cloudReply",id,ok=true,result,state=cloud.State});
         }catch(Exception e){
+            Report(e);
             if(ready)Send(new{type="cloudReply",id,ok=false,status=(e as CloudFault)?.Status??0,error=CloudWorkspace.Explain(e),state=cloud?.State});
         }
     }
