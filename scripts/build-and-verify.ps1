@@ -102,7 +102,7 @@ if ($CheckOnly) {
     $rootLocked = $runningPaths -contains $rootExePath
     $outDir = Get-PublishDirectory $runningPaths
     Write-Host "[2/4] 编译单文件发布包 -> $outDir ..."
-    dotnet publish -c Release `
+    dotnet publish Vigil.csproj -c Release `
         -p:PublishSingleFile=true `
         -p:IncludeNativeLibrariesForSelfExtract=true `
         -p:EnableSingleFileAnalyzer=false `
