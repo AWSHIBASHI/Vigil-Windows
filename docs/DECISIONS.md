@@ -12,11 +12,11 @@
 
 ## 03 · 个人恢复与伙伴授权分开（现行）
 
-换机恢复要保留原资料，避免空白新设备覆盖原账本。个人云副本和伙伴关系的生命周期不同。核对 [CloudProfiles](../CloudProfiles.cs)、[CloudWorkspace](../CloudWorkspace.cs) 以及同级 `Vigil-IntegrationTests/Program.cs` 的恢复、接管与删除场景。不要用真实用户资料演练。
+换机恢复要保留原资料，避免空白新设备覆盖原账本。个人云副本和伙伴关系的生命周期不同。核对 [CloudProfiles](../CloudProfiles.cs)、[CloudWorkspace](../CloudWorkspace.cs) 以及 [workspace-tests/integration/Program.cs](../workspace-tests/integration/Program.cs) 的恢复、接管与删除场景。不要用真实用户资料演练。
 
 ## 04 · 同步地址可配置（现行）
 
-为了让不同环境复用客户端，[CloudApi.ResolveServer](../CloudApi.cs) 依次检查 `VIGIL_SYNC_URL`、用户数据根目录和程序目录的 `sync-url.txt`，默认回环地址为 `http://127.0.0.1:5189`。远程地址须通过 HTTPS 校验。本地 `Vigil-Sync` 仅监听 IPv4 回环地址。客户端可以配置地址不代表已有公网服务。
+为了让不同环境复用客户端，[CloudApi.ResolveServer](../CloudApi.cs) 依次检查 `VIGIL_SYNC_URL`、用户数据根目录和程序目录的 `sync-url.txt`，默认回环地址为 `http://127.0.0.1:5189`。远程地址须通过 HTTPS 校验。本地同步服务（[sync-server/](../sync-server/)）仅监听 IPv4 回环地址。客户端可以配置地址不代表已有公网服务。
 
 ## 05 · 检查和打包分开（开发约定）
 
@@ -29,3 +29,7 @@
 ## 07 · 单次专注视觉反馈与双层进度（2026-12-29）
 
 单次专注保留 8 种可选主题（日行轨迹、小船过湖、植物开花、登山旅程、昼夜变化、环形进度、分段进度、极简），均按当次扣除暂停后的实际投入时间（`stats(r).spent`）独立驱动，默认沿用自然山水风格的日行轨迹。主窗与顶部浮条共用 [ui/core.js](../ui/core.js) 的 `focusProgress` 计算：深色严格表示真实投入比例，浅色指向下一自动阶段终点，跨阶段平滑延伸约 0.6 秒；5、10、15、20、25、30、45、60、90、120 分钟分别按 1、2、3、5、5、5、5、10、10、10 分钟分段，自定义时长均分避免极短尾段。环形与分段主题直接承载双色，不叠加额外进度条。桌面顶部浮条收起时即细进度条、不增加高度，悬停或点击展开查看时间、任务与操作；阶段变化仅视觉呈现，默认无声无弹窗不抢焦点；达标保持满格并允许超时继续，无时长目标正计时且不虚构百分比；偏离提醒与既有提醒偏好独立保留且不影响投入进度。专注外观偏好保存在本机 `prefs.focus`，计时中轻量切换不重置，隐藏窗口或系统减少动态效果时停止过渡。未来并存的跨次长期养成及更远期 AI Agent 自创主题仅记入 [路线图](ROADMAP.md)，本轮不实现。
+
+## 08 · 单仓整合、GPL-3.0 协议与依赖安全审计（2026-12-29）
+
+将客户端、自托管同步服务（[sync-server/](../sync-server/)）与跨项目自动化测试（[workspace-tests/](../workspace-tests/)）整合进同一 Git 仓库并由 [Vigil.sln](../Vigil.sln) 统一管理；根 [Vigil.csproj](../Vigil.csproj) 通过 `DefaultItemExcludes` 显式排除子项目目录，避免 .NET SDK 递归编译。开源协议采用标准 GNU GPL-3.0（[LICENSE](../LICENSE)），并在 [README](../README.md) 顶部明确致谢灵感来源 `ccmilu/Vigil`。同步服务依赖 `Microsoft.Data.Sqlite` 已升级至 `10.0.16`，恢复全仓 NuGet 审计（移除 `<NuGetAudit>false</NuGetAudit>`）以彻底消除 NU1903。日常验收脚本 [build-and-verify.ps1](../scripts/build-and-verify.ps1) 在检测到 `bin\daily\VigilDev.exe` 正在运行时自动回退至隔离输出目录，保证验收不中断运行中的实例。

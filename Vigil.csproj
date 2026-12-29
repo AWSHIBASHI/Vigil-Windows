@@ -10,7 +10,7 @@
     <Nullable>enable</Nullable>
     <ApplicationIcon>vigil.ico</ApplicationIcon>
     <Version>0.5.0-preview.2</Version>
-    <NuGetAudit>false</NuGetAudit>
+    <DefaultItemExcludes>$(DefaultItemExcludes);sync-server/**;workspace-tests/**;relay/**;bench/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2651.64" />

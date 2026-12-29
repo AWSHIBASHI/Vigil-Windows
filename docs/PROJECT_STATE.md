@@ -1,12 +1,12 @@
 # Vigil 开发交接
 
-**2026-12-29 · Windows 开发版**　核对基线为 `feat/v0.5-companion-onboarding` 分支的 `9109140`，项目版本为 `0.5.0-preview.2`。这是本次整理之前的代码基线，不能据此判断本机可执行文件或线上版本。日常版独立保留。
+**2026-12-29 · Windows 单仓版**　已完成客户端、自托管同步服务（`sync-server/`）与跨项目测试（`workspace-tests/`）的 Monorepo 单仓整合，项目版本 `0.5.0-preview.2`，并采用 GNU GPL-3.0 协议。日常版独立保留在仓库外同级目录，未受影响。
 
 ## 继续上次工作
 
-在客户端仓库运行 `git status -sb` 和 `git log -3 --oneline`，对照 [Vigil.csproj](../Vigil.csproj) 和这份记录。若基线已过期，先看后续提交、未提交改动和本次需求。其他目录的变化不会出现在这里的 Git 历史中。
+在仓库根目录运行 `git status -sb` 和 `git log -3 --oneline`，对照 [Vigil.sln](../Vigil.sln)、[Vigil.csproj](../Vigil.csproj) 和这份记录。若基线已过期，先看后续提交、未提交改动和本次需求。
 
-**开发基线**　统一开发入口和日常检查，区分验收与出包。原有 8 项文档和脚本调整仍在工作树中。
+**2026-12-29 单仓整合与开源准备**　先将本轮已验收的窗口自适应、首页精简与全天时间轴、运行控制台、单次专注视觉反馈提交为 `f752ea2`；随后将原同级 `Vigil-Sync`、`Vigil-VaultTests`、`Vigil-IntegrationTests` 纯源码整合进仓内 `sync-server/` 与 `workspace-tests/`，新增 `Vigil.sln`，并在 `Vigil.csproj` 通过 `DefaultItemExcludes` 避免 SDK 递归编译。`sync-server/Vigil.Sync.csproj` 已将 `Microsoft.Data.Sqlite` 升级至 `10.0.16` 并移除了全部 `<NuGetAudit>false</NuGetAudit>`，NU1903 告警彻底清零。同步补齐了标准 GNU GPL-3.0 `LICENSE`、面向开源访客的 `README.md`（含对 `ccmilu/Vigil` 的致谢与 3 张合成数据脱敏截图）、`sync-url.example.txt` 与路径隐私清理。`scripts/build-and-verify.ps1` 支持 `-OutputDir` 及在 `bin\daily\VigilDev.exe` 被运行中实例占用时自动切换隔离输出目录。
 
 **2026-12-29 新需求**　Windows 窗口放大、最大化及还原时按可用空间布局。今日专注以「开始今天这一段」和「今天第一步」为主，宽屏并排，小窗顺排。明细列表移至「时间记录」，预设从「常用预设」进入。尚未合并或出包。其他备选工作见[路线图](ROADMAP.md)。
 
@@ -26,7 +26,7 @@
 | 运行控制台 | [DiagLog.cs](../DiagLog.cs)、[Shell.Diagnostics.cs](../Shell.Diagnostics.cs)、[ui/runtime.js](../ui/runtime.js)、[ui/runtime.css](../ui/runtime.css) | 原生端保存受限字段，前端按实际提醒规则回传结果。实际同步结果在 [Shell.Cloud.cs](../Shell.Cloud.cs) 记录。 |
 | 视觉模型 | [LocalVision.cs](../LocalVision.cs)、[VisionEngine.cs](../VisionEngine.cs)、[SecretStore.cs](../SecretStore.cs) | 区分模型服务、桌面采集和凭证管理。 |
 | 个人云、恢复、离线包 | [ui/cloud.js](../ui/cloud.js)、[Shell.Cloud.cs](../Shell.Cloud.cs)、[CloudWorkspace.cs](../CloudWorkspace.cs)、[CloudProfiles.cs](../CloudProfiles.cs)、[Vault.cs](../Vault.cs)、[VaultData.cs](../VaultData.cs) | 恢复会涉及资料目录切换。请用临时数据验证。 |
-| 伙伴共学 v2 | [ui/partner-v2.js](../ui/partner-v2.js)、[CloudApi.cs](../CloudApi.cs)、同级 `Vigil-Sync/Partner.cs` | `/v2/` 与 [PartnerSync.cs](../PartnerSync.cs)、`relay/` 的 `/v1/room/` 路径分开核对。 |
+| 伙伴共学 v2 | [ui/partner-v2.js](../ui/partner-v2.js)、[CloudApi.cs](../CloudApi.cs)、[sync-server/Partner.cs](../sync-server/Partner.cs) | `/v2/` 与 [PartnerSync.cs](../PartnerSync.cs)、`relay/` 的 `/v1/room/` 路径分开核对。 |
 
 ## 验证记录
 
@@ -44,7 +44,7 @@
 
 - `.\scripts\check.cmd -Workspace` 通过。前端 46/46、桌面自检 39/39、UI 13 个场景、同步服务 8/8、保险库测试及集成程序 29 条 PASS。UI 结果在 `bin\daily\artifacts\checks.txt`。
 - `node relay/test.mjs` 通过 8/8。单文件打包流程在单独的源码副本通过，未替换工作区根程序。
-- **待处理**　同步服务还原依赖时报 NU1903，间接依赖 `SQLitePCLRaw.lib.e_sqlite3 2.1.6` 涉及[高严重性公告 GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q)。当前未升级，测试通过不代表该警告已解决。
+- **已解决（2026-12-29）**　同步服务已将 `Microsoft.Data.Sqlite` 由 `8.0.10` 升级至 `10.0.16`，并移除根客户端与集成测试中的 `<NuGetAudit>false</NuGetAudit>`。执行 `dotnet restore Vigil.sln --force-evaluate` 与 `dotnet build Vigil.sln -c Release` 为 0 警告 0 错误，NU1903（GHSA-2m69-gcr7-jv3q）已彻底消除。
 - 这些结果不覆盖真实模型调用、生产环境部署、真实双机使用或长时间运行。
 
 ## 文档时效

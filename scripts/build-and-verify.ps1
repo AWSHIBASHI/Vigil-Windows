@@ -2,7 +2,8 @@
 param(
     [switch]$CheckOnly,
     [switch]$Workspace,
-    [switch]$SkipUiVerify
+    [switch]$SkipUiVerify,
+    [string]$OutputDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,12 +29,35 @@ if ($LASTEXITCODE -ne 0) {
 
 if ($Workspace) {
     Write-Host '运行同步服务、保险库和跨项目集成测试...'
-    dotnet test ../Vigil-Sync/Tests/Tests.csproj -c Release
+    $syncTestsProj = if (Test-Path (Join-Path $root 'sync-server\Tests\Tests.csproj')) { 'sync-server/Tests/Tests.csproj' } else { '../Vigil-Sync/Tests/Tests.csproj' }
+    $vaultTestsProj = if (Test-Path (Join-Path $root 'workspace-tests\vault\Vigil-VaultTests.csproj')) { 'workspace-tests/vault/Vigil-VaultTests.csproj' } else { '../Vigil-VaultTests/Vigil-VaultTests.csproj' }
+    $integrationProj = if (Test-Path (Join-Path $root 'workspace-tests\integration\Integration.csproj')) { 'workspace-tests/integration/Integration.csproj' } else { '../Vigil-IntegrationTests/Integration.csproj' }
+    dotnet test $syncTestsProj -c Release
     if ($LASTEXITCODE -ne 0) { throw '同步服务测试失败。' }
-    dotnet run --project ../Vigil-VaultTests/Vigil-VaultTests.csproj -c Release
+    dotnet run --project $vaultTestsProj -c Release
     if ($LASTEXITCODE -ne 0) { throw '保险库测试失败。' }
-    dotnet run --project ../Vigil-IntegrationTests/Integration.csproj -c Release
+    dotnet run --project $integrationProj -c Release
     if ($LASTEXITCODE -ne 0) { throw '集成测试失败。' }
+}
+
+function Get-RunningVigilPaths {
+    $running = @(Get-Process VigilDev -ErrorAction SilentlyContinue)
+    return @($running | ForEach-Object { try { $_.Path.ToLowerInvariant() } catch { '' } } | Where-Object { $_ -ne '' })
+}
+
+function Get-IsolatedCheckDirectory {
+    param([string[]]$runningPaths)
+    $candidates = @(
+        (Join-Path $root 'bin\daily'),
+        (Join-Path $root 'bin\check-isolated')
+    )
+    foreach ($cand in $candidates) {
+        $candExe = (Join-Path $cand 'VigilDev.exe').ToLowerInvariant()
+        if (-not ($runningPaths -contains $candExe)) {
+            return $cand
+        }
+    }
+    return Join-Path $root ("bin\check-" + (Get-Date -Format 'yyyyMMddHHmmss'))
 }
 
 function Get-PublishDirectory {
@@ -53,16 +77,27 @@ function Get-PublishDirectory {
 }
 
 # 日常构建与发布包分开，避免覆盖开发版或已验收的文件。
+$runningPaths = Get-RunningVigilPaths
 if ($CheckOnly) {
-    $outDir = Join-Path $root 'bin\daily'
+    if ($OutputDir) {
+        $outDir = if ([System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir } else { Join-Path $root $OutputDir }
+        $explicitExe = (Join-Path $outDir 'VigilDev.exe').ToLowerInvariant()
+        if ($runningPaths -contains $explicitExe) {
+            throw "指定的输出目录正被运行中的 VigilDev.exe 占用：$outDir"
+        }
+    } else {
+        $dailyDir = Join-Path $root 'bin\daily'
+        $outDir = Get-IsolatedCheckDirectory $runningPaths
+        if ($outDir -ne $dailyDir) {
+            Write-Host "      检测到 bin\daily\VigilDev.exe 正在运行，已自动切换到隔离输出目录：$outDir" -ForegroundColor Yellow
+        }
+    }
     $workDir = $outDir
     Write-Host "[2/4] 编译桌面端 -> $outDir ..."
     dotnet build Vigil.csproj -c Release -o $outDir
     if ($LASTEXITCODE -ne 0) { throw '桌面端构建失败。' }
 } else {
     $workDir = $root
-    $running = @(Get-Process VigilDev -ErrorAction SilentlyContinue)
-    $runningPaths = @($running | ForEach-Object { try { $_.Path.ToLowerInvariant() } catch { '' } } | Where-Object { $_ -ne '' })
     $rootExePath = (Join-Path $root 'VigilDev.exe').ToLowerInvariant()
     $rootLocked = $runningPaths -contains $rootExePath
     $outDir = Get-PublishDirectory $runningPaths
@@ -159,7 +194,7 @@ if ($CheckOnly) {
 if (-not $rootLocked) {
     Copy-Item -Force $exe (Join-Path $root 'VigilDev.exe')
     Write-Host ''
-    if ($running.Count -gt 0) {
+    if ($runningPaths.Count -gt 0) {
         Write-Host "全部门禁通过！已生成 $exe 并同步更新根目录 VigilDev.exe（未打断运行中的旧实例）。" -ForegroundColor Green
     } else {
         Write-Host '全部门禁通过，已更新 VigilDev.exe。' -ForegroundColor Green

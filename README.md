@@ -1,65 +1,122 @@
-# Vigil Dev ｜ Windows 开发版
+# Vigil for Windows
 
-[项目状态与交接](docs/PROJECT_STATE.md) · [开发约定](AGENTS.md) · [决策记录](docs/DECISIONS.md) · [路线图](docs/ROADMAP.md) · [构建与验证](#构建与验证)
+面向 Windows 的低干扰专注计时、目标管理与轻量 AI 陪伴工具（C# / .NET 10 / WPF / WebView2）。默认纯本机离线使用，按需开启本地或云端 AI 观察、端到端加密个人云同步与双人共学。
 
-Vigil 用于专注计时、目标管理和复盘。可以只在本机使用，也可以按需启用 AI 陪伴、个人云同步或伙伴共学。源码版本见 [Vigil.csproj](Vigil.csproj)，本地已有的可执行文件可能来自上一次打包。
+> **灵感来源与致谢（Inspiration & Credits）**
+>
+> 本项目灵感源自开源项目 **[ccmilu/Vigil](https://github.com/ccmilu/Vigil)**，诚挚感谢原作者关于温和专注陪伴的产品创意与设计理念。
+>
+> 本仓库并非直接移植，而是基于 **C# / .NET 10 / WPF / WebView2** 面向 Windows 从零独立重写的完整实现（包含桌面客户端、自托管同步服务与自动化测试套件），并新增了 Windows 原生顶部浮条、8 种单次专注视觉反馈与双层进度、首页全天紧凑时间轴、本机运行控制台、Markdown 双向目标待办、端到端加密个人云保险库与双人共学 v2 协议等特性。
 
-**开发版专用**　日常版仍在相邻的 Vigil-Companion 文件夹。本版的进程名、单实例标识、托盘名称、WebView2 目录和本地记录独立。两个版本共用本机 Ollama 和 GPU，避免同时开启 AI 观察。只有开发版带 DEV 标记。启动前复制的文件校验值记录在 baseline.sha256。
+---
 
-[模型与设备调研](docs/model-hardware.md)　｜　[对照试验](docs/evaluation.md)
+## 界面预览
 
-这是一个独立的 Windows 体验版，灵感来自 [ccmilu/Vigil](https://github.com/ccmilu/Vigil)。项目从空目录开始实现，不加载同级 Windows 原型的代码、配置、密钥或数据库。
+> 以下截图均由本仓库自动化验证流程使用合成测试数据生成，不包含任何真实个人记录。
 
-已有开发包可双击 **VigilDev.exe**。框架依赖版需要 Windows x64、.NET 10 Desktop Runtime 和 Microsoft Edge WebView2 Runtime。从源码运行见下方开发指引。
+| 单次专注视觉反馈与全天时间轴 | 专注外观与顶部浮条即时预览 |
+| :---: | :---: |
+| ![单次专注视觉反馈（日行轨迹）与全天时间轴](docs/assets/focus-sun.png) | ![专注外观设置与顶部浮条预览](docs/assets/focus-settings.png) |
 
-## 第一次用，先试一件小事
+![运行控制台（AI 观察轮次、模型依据与提醒审计）](docs/assets/runtime-console.png)
 
-1. 写一个容易判断是否完成的目标，如“从两篇文章中摘出三个访谈问题”。点时长选择 5 分钟或自定义分钟数。想连续记录可以选“不设时长”。
-2. 初始为仅计时。需要实时判断时，在陪伴设置中选择本机 Ollama 视觉模型或配置云端 API。点“AI 陪伴”，阅读本次数据使用说明后确认。
-3. 点“开始专注”，切换到工作窗口。悬停屏幕顶部的小窗查看任务、时间和控制按钮，点时间回到主窗口。达到预计时间只提示一次，计时继续。小窗关闭时，在主窗口查看提示。
-4. 临时中断可以暂停。换任务点“切换任务”，旧任务先保存为待复盘，新任务默认仅计时。已经保存的任务可以通过“再做一次”填入原名称和预计时长。
-5. 结束后可以补充进度和备注，或在时间记录里稍后编辑。
-6. 在“时间记录”里修改名称、补记进度、删除记录。在“每日复盘”里查看同名任务的累计投入和近七天变化。点击柱形图的某一天可切换日期。
+---
 
-**计时是按你开始和切换的任务归属的。** 自动分析只用于提醒。没有开始任务的时间不会自动分类。正在计时期间关掉主窗口，程序会留在系统托盘。右键托盘可退出。退出时未结束的任务在下次打开时保持暂停，恢复到最近一次保存点，通常相差数秒。
+## 核心特性
 
-## 怎样理解数字
+- **低干扰单次专注与双层进度**：提供 8 种专注主题（日行轨迹、小船过湖、植物开花、登山旅程、昼夜变化、环形进度、分段进度、极简），严格按扣除暂停后的实际投入时间推进；搭配原生 WPF 顶部浮条，收起态为极细双色进度条、不抢焦点，支持自由计时与超时继续。
+- **全天紧凑时间轴与每日复盘**：首页提供 `00:00–24:00` 缩放/平移时间轴与分段选择，串联时间记录明细、应用耗时分布、节奏观察与近七日投入趋势；自动排除手动暂停与锁屏暂停。
+- **本地优先的 Markdown 目标待办**：支持三级目标树（目标 / 阶段 / 行动）与本地 `.md` 文件无损读写，支持 AI 口述拆解草稿与“先做 5 分钟”低阻力热身起步。
+- **可控的 AI 陪伴与运行控制台**：计时完全独立于 AI，模型不可用时照常记录与统计；支持本机 Ollama 视觉模型或自带云端 API。侧栏「运行控制台」可按轮次查看观察摘要、固定类别模型依据、提醒结果与异常恢复，透明可控。
+- **端到端加密个人云与双人共学**：配套自托管同步服务 `sync-server/`（.NET 10 Minimal API + SQLite），个人账本与 Markdown 任务在客户端本地加密后上传，支持离线加密包导入/导出与低干扰双人打卡。
 
-- 投入时间会排除手动暂停和锁屏后的暂停。跨午夜按本地自然日拆分。预计时长记在开始日，完成次数记在结束日，只统计本人选为“已完成”的记录。
-- 连续 90 秒没有键鼠操作，从达到阈值后开始标记无输入。阅读和思考也可能没有输入，默认仍计入投入。编辑记录时可整段排除本次所有标记为无输入的时间。Windows 端无法直接判断你是否在使用手机。
-- 预计时长和实际投入相差超过 20% 时，会给出可供反思的问题。时间差无法单独衡量任务效率或质量。
-- 覆盖一天的记录需要自己开始、切换和结束任务。建议对同一任务沿用相同名称，避免把不同内容都命名为“工作”。
+---
 
-## AI 和个人数据
+## 隐私与数据边界
 
-本机模式使用 Ollama。云端 AI 会将所选功能需要的内容发送给模型服务商，其中实时观察可能包含屏幕缩略图和任务名称。请在打开敏感内容前停止观察。模型不可用时仍可计时、记录和统计。
+- **默认纯离线**：未开启 AI 陪伴、个人云同步或伙伴共学时，所有计时、任务与复盘数据仅保存在本机。
+- **授权严格分离**：计时、AI 观察、个人云同步、伙伴分享各自拥有独立开关与授权范围；切换任务时默认回到“仅计时”。
+- **AI 数据边界**：本机模式仅在本地 Ollama 中分析；云端模式仅在明确开启「AI 陪伴」时发送瞬时画面与任务名用于实时理解，不保存截图。处理敏感内容前请随时关闭观察。
+- **运行诊断不出本机**：运行控制台日志存于本机资料目录 `runtime.json`（最多保留 600 条），独立于专注账本，不上传云端、不参与伙伴分享，且严禁记录原始截图、密钥或用户私有正文。
+- **凭证与数据存放**：本机开发版数据目录位于 `%LocalAppData%\VigilCompanionDev`（恢复后可能切换资料子目录）。请勿公开或提交 `sessions.json`、`secrets.dat`、`sync-url.txt` 或个人恢复密钥。
 
-开发版数据根目录为 `%LocalAppData%\VigilCompanionDev`。当前资料目录由 `CloudProfiles.Resolve` 决定，恢复后可能切换。请勿公开本地记录、任务文件、日志、API Key 或恢复密钥。个人云同步、伙伴分享和云端 AI 各有自己的设置与授权范围。
+---
 
-## 运行控制台
+## 单仓结构（Monorepo）
 
-从侧栏「运行控制台」或「陪伴设置 → 数据与诊断」打开。窄窗侧栏使用终端图标，悬停可查看名称。打开页面只读取本机诊断，不做连通性测试。
+```text
+.
+├── Vigil.sln                    # 统一解决方案（客户端 + 同步服务 + 自动化测试）
+├── Vigil.csproj                 # Windows 桌面客户端（.NET 10 / WPF / WebView2）
+├── App.xaml.cs / Island.xaml*   # 宿主窗口、系统托盘与原生顶部浮条
+├── ui/                          # 离线前端资源（无外部 CDN 依赖）
+├── tests/                       # 前端核心逻辑单元测试（Node test runner）
+├── sync-server/                 # 自托管同步服务（.NET 10 Minimal API + SQLite + xUnit Tests）
+├── workspace-tests/
+│   ├── vault/                   # 端到端加密保险库与离线包测试
+│   └── integration/             # 客户端 + 同步服务闭环联调测试（含回环 HTTP 恢复/配对/删除）
+├── relay/                       # 旧版 Cloudflare Workers 中继（仅维护 v1 协议）
+├── bench/                       # 视觉模型离线基准测试脚本与合成样本
+├── scripts/                     # 日常检查（check.cmd）与验收打包（verify.cmd）脚本
+├── docs/                        # 产品规格、设计规范、架构决策、状态交接与截图资源
+├── sync-url.example.txt         # 自定义同步服务地址配置示例
+└── LICENSE                      # GNU GPL-3.0 开源协议
+```
 
-- 「运行日志」按时间、模块、级别和会话开始时间组合筛选。未专注时仅记录软件运行事件。相同的账本保存结果在五分钟内合并。
-- 「AI 判断」按轮次展示观察摘要、模型依据与提醒结果。依据只接受模型返回的固定类别。未提供的依据、跳过、缓存命中和观察关闭分别显示。提醒指应用已生成提示，角落卡片由系统决定是否显示。
-- 「系统状态」结合当前开关与最近记录。历史结果不保证此刻可连接。「异常诊断」同时显示错误和恢复。
-- 当前资料目录下的 `runtime.json` 最多保留最近 600 条，独立于账本、云副本与伙伴数据。诊断写入失败时保留内存记录。导出生成新的 JSON 文件，包含全部留存记录及时间，非预设模型名可能隐藏。清理会移除本机运行历史和旧版 `diag.log`，不会删除已导出的文件。
+---
+
+## 快速开始
+
+### 环境要求
+
+- Windows 10 / 11 (x64)
+- [.NET 10 SDK](https://dotnet.microsoft.com/)（仅运行框架依赖发布包时需 .NET 10 Desktop Runtime）
+- [Node.js](https://nodejs.org/)（推荐 20 LTS / 24+，用于运行前端单元测试）
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)（Windows 11 默认内置）
+
+### 本地运行
+
+在仓库根目录打开 PowerShell：
+
+```powershell
+# 还原并编译完整解决方案（客户端 + 同步服务 + 全部测试工程）
+dotnet build Vigil.sln -c Release
+
+# 启动 Windows 桌面客户端（会访问本机开发版资料目录）
+dotnet run --project Vigil.csproj
+```
+
+如需在本机调试个人云或双人共学，可参考 [sync-server/README.md](sync-server/README.md) 启动本地回环同步服务；自定义远端同步地址请参考 [sync-url.example.txt](sync-url.example.txt)（按 `VIGIL_SYNC_URL` → 用户数据目录 `sync-url.txt` → 程序目录 `sync-url.txt` → 默认 `http://127.0.0.1:5189` 优先级解析，远程地址强制要求 HTTPS）。
+
+---
 
 ## 构建与验证
 
-在此仓库根目录打开 PowerShell。开发需要 .NET 10 SDK、Node.js（本次使用 24）、WebView2 Runtime 和交互式 Windows 桌面。首次构建需要还原 NuGet 依赖。日常检查不需要配置模型或真实账号。
+日常检查与全量工作区验证均使用隔离临时资料、合成数据与本机回环服务，不修改真实个人资料，也不需要配置真实 API Key 或远端账号。
 
-| 目的 | 命令 | 范围 |
+| 目的 | 命令 | 覆盖范围 |
 | --- | --- | --- |
-| 日常验收 | `.\scripts\check.cmd` | 全部 `tests/*.test.cjs`、Release 构建、`--self-test`、`--verify`。结果在 `bin\daily\artifacts\`。 |
-| 同步、恢复、伙伴改动 | `.\scripts\check.cmd -Workspace` | 增加同级 `Vigil-Sync/Tests`、`Vigil-VaultTests` 和 `Vigil-IntegrationTests`，需完整工作区。 |
-| 暂时跳过界面 | `.\scripts\check.cmd -SkipUiVerify` | 保留构建和自检，交付时标明未验证 UI。 |
-| 单独跑前端 | `node --test tests/time.test.cjs tests/partner.test.cjs` | 计时、任务、伙伴等纯逻辑。 |
-| 旧中继维护 | `node relay/test.mjs` | 仅验证旧协议，独立于 v2 服务。 |
-| 运行开发版 | `dotnet run --project Vigil.csproj` | 正常启动，会访问开发版真实资料。 |
+| 日常验收 | `.\scripts\check.cmd` | 全部 `tests/*.test.cjs`、Release 构建、`--self-test`、`--verify`（48 个 WebView2 场景）。若 `bin\daily\VigilDev.exe` 正在运行会自动切至隔离输出目录。 |
+| 完整工作区验证 | `.\scripts\check.cmd -Workspace` | 在日常验收基础上追加 `sync-server/Tests`、`workspace-tests/vault` 与 `workspace-tests/integration`。 |
+| 指定隔离输出目录 | `.\scripts\check.cmd -Workspace -OutputDir bin\check-isolated` | 显式指定构建与验证输出目录。 |
+| 跳过 UI 验证 | `.\scripts\check.cmd -SkipUiVerify` | 仅跑前端单测、编译与后端 `--self-test`。 |
+| 前端单测 | `node --test tests/*.test.cjs` | 计时、时间轴、任务、伙伴、运行控制台、专注视觉反馈纯逻辑测试。 |
+| 旧版中继测试 | `node relay/test.mjs` | 独立验证旧版 `relay/` 协议。 |
+| 打包单文件发布包 | `.\scripts\verify.cmd` | 发布单文件到 `release/`（或备用目录），通过全部门禁后按安全条件更新根目录程序。 |
 
-`check.cmd` 调用 `verify.cmd -CheckOnly`。自检用临时数据，UI 检查用测试场景。看 `checks.txt` 和对应 PNG，确认改动页面的文字、布局和交互。每行依次记录页面、计时状态、记录数、弹窗状态、视口宽高、内容宽度、设备像素比和检查结果。检查覆盖横向溢出、首页布局、窗口还原及部分工作流。缩放场景使用 WebView2 150% 页面缩放，仍需在真实高 DPI 屏幕上复核。
+---
 
-### 打包
+## 项目文档
 
-仅在需要生成开发包时运行 `.\scripts\verify.cmd`。它会发布单文件到 `release` 或备用目录，验证产物并在根目录程序未运行时替换 `VigilDev.exe`。界面结果输出到 `artifacts\`。同步相关版本可加 `-Workspace`。打包不会部署服务或分发给用户。
+- [项目状态与交接](docs/PROJECT_STATE.md)
+- [架构与产品决策记录](docs/DECISIONS.md)
+- [界面与交互设计规范](docs/DESIGN.md)
+- [路线图](docs/ROADMAP.md)
+- [自托管同步服务说明](sync-server/README.md)
+- [模型与设备调研](docs/model-hardware.md) · [对照试验](docs/evaluation.md)
+
+---
+
+## 开源协议
+
+本项目基于 **GNU General Public License v3.0 (GPL-3.0)** 开源，详见 [LICENSE](LICENSE)。

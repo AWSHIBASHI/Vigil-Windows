@@ -3,7 +3,7 @@
 > **目标版本**：`v0.4.1`（基于 `v0.4.0` main 封板，推荐开发分支 `feat/v0.4.1-ux-polish`）  
 > **设计定位**：保留森系视觉护城河，做「桌面原生级精雕（Refinement+）」  
 > **核心理念**：四维低干扰（认知 / 视觉 / 行为 / 资源）× 温和陪伴者 × 双加工防吃灰  
-> **适用范围**：`Vigil-Companion-Dev/ui/`（WebView2 离线前端）与 `Vigil-Companion-Dev/Island.xaml` / `Island.xaml.cs`（原生 WPF 顶部浮条）  
+> **适用范围**：`ui/`（WebView2 离线前端）与 `Island.xaml` / `Island.xaml.cs`（原生 WPF 顶部浮条）
 > **工程红线**：严格遵守离线 CSP（不引入任何外部字体/CDN），不破坏既有本地 Markdown 无损读写与 DPAPI 加密机制。
 
 ---
@@ -264,7 +264,7 @@
 
 > **主对话不直接改代码**。用户确认本规格书后，派发独立开发子对话按以下契约执行：
 
-1. **Git 分支隔离**：在 `D:\Code_work\Vigil-main\Vigil-Companion-Dev` 基于当前 `main`（`v0.4.0`）切新分支 **`feat/v0.4.1-ux-polish`**；并将本规格书同步落盘至 `docs/DESIGN.md` 作为仓库内长期设计基准。
+1. **Git 分支隔离**：在仓库根目录基于当前 `main`（`v0.4.0`）切新分支 **`feat/v0.4.1-ux-polish`**；并将本规格书同步落盘至 `docs/DESIGN.md` 作为仓库内长期设计基准。
 2. **最小改动边界**：
    - 前端：`ui/style.css`、`ui/app.js`、`ui/core.js`、`ui/index.html`（补充纯逻辑单测覆盖：时间估算 3 态分流、AI 连续相同语义段合并、活跃时段轴窗口计算、到期 `0 秒` 边界文案、`+10 分钟` 续时）；
    - 浮条：`Island.xaml`、`Island.xaml.cs`（配合 `App.xaml.cs` 补齐浮条 `+10 分` 顺延事件与 `↗` 展开主窗按钮、移除 `DEV ·` 前缀）；

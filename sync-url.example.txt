@@ -1,0 +1,10 @@
+# Vigil 自定义同步服务地址示例（复制为 sync-url.txt 后生效，切勿提交真实 sync-url.txt）
+# 客户端按以下优先级读取：
+#   1. 环境变量 VIGIL_SYNC_URL
+#   2. 用户数据根目录下的 sync-url.txt
+#   3. 程序所在目录下的 sync-url.txt
+#   4. 默认本机回环地址 http://127.0.0.1:5189
+#
+# 远程服务必须使用 HTTPS 且不包含凭证或额外路径：
+# https://sync.example.com
+http://127.0.0.1:5189

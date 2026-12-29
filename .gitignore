@@ -1,14 +1,37 @@
+# Build & IDE outputs (applies recursively to root, sync-server/, workspace-tests/)
 bin/
 obj/
 *.user
+*.suo
+.vs/
 artifacts/
 release/
 release-*/
+
+# Local executables & runtime checks
+VigilDev.exe
 model-check.txt
 self-test.txt
-VigilDev.exe
+
+# Secrets, local user data & private configs
 secrets.dat
 sessions.json
+runtime.json
+sync-url.txt
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+*.sqlite
+*.sqlite-*
+*.backup
+*.vigil
 *.bak
+
+# Local tooling & benchmark runtime artifacts
+.superpowers/
+.codegraph/
 bench/runtime/
 bench/__pycache__/
+__pycache__/
